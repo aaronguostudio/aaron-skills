@@ -107,7 +107,7 @@ to that process. Prerequisites must already be installed; Ubuntu also needs
 Chromium system libraries. See [installation and recovery](docs/installation.md)
 for preparation, agent registration, isolated coexistence and uninstall.
 
-[Housecut](https://skills.aaronguo.com/housecut) is the paid team workspace for shared brands, templates and finished videos. Connect the full Aaron Skills runtime once with `aaron-demo studio connect`, then ask Film to use your team's template on your own computer. [Team template guide](docs/demo-studio.md).
+[Housecut](https://skills.aaronguo.com/housecut) is a free early access workspace for shared brands, templates and finished videos. Install the full Aaron Skills runtime 1.3.0 or later. Connect once with `aaron-demo studio connect`, then ask Film to apply the team template on your own computer. [Team template guide](docs/demo-studio.md).
 
 ## Make your first demo
 
