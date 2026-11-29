@@ -100,7 +100,7 @@ Windows 不需要 WSL 或管理员权限；执行策略的 Bypass 只作用于�
 前置工具需要先安装，Ubuntu 还需要 Chromium 系统依赖。
 平台准备、Agent 注册、隔离并存和卸载，请看[安装与恢复](docs/installation.md)。
 
-[Housecut](https://skills.aaronguo.com/housecut) 是团队共用品牌、模板和分享成片的付费工作区。在安装完整版 Aaron Skills 的电脑上运行一次 `aaron-demo studio connect`，以后就可以直接让 Film 用团队模板在本机制作视频。[团队模板指南](docs/demo-studio.md)
+[Housecut](https://skills.aaronguo.com/housecut) 是团队共用品牌、模板和分享成片的工作区，现已开放免费早期体验。安装完整版 Aaron Skills 1.3.0 或更高版本，运行一次 `aaron-demo studio connect`，以后就可以直接让 Film 用团队模板在本机制作视频。[团队模板指南](docs/demo-studio.md)
 
 ## 制作第一个 Demo
 

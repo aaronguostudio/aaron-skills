@@ -1,6 +1,8 @@
 # Team templates in Housecut
 
-Install the full Aaron Skills runtime and open [Housecut](https://skills.aaronguo.com/housecut). Sign in with the email your teammate invited. Under **Workspaces**, accept the invitation to open **Local agent** with your assigned template. Run the connection command shown there once per OS account and workspace, then enter the code from your terminal in the browser. The device may read published templates for 90 days. It cannot upload recordings, manage billing or edit the team.
+Open [Housecut](https://skills.aaronguo.com/housecut) and install the full Aaron Skills runtime 1.3.0 or later. To start your own workspace, sign in, save a brand kit and publish a template. Free early access includes three seats and a library for finished films. If a colleague invited you, sign in with the invited email and accept under **Workspaces** to open **Local agent** with your assigned template.
+
+Under **Local agent**, run the displayed connection command once per OS account and workspace, then enter the code from your terminal in the browser. The device credential grants read access to published templates for 90 days.
 
 When asked to film a demo with the team template, resolve it before rendering:
 
