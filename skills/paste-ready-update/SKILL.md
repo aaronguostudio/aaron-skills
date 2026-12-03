@@ -12,6 +12,8 @@ Runtime requirements: Requires the aaron-demo Demo bundle, a verified platform (
 
 Prepare a message the user can review, paste, and send. Identify the reader, relevant change, destination, language, and signature from the brief. Ask only for missing information that affects the message.
 
+When Deliver (`deliver-work`) is available, use its stakeholder-message and channel guidance for the copy. Use Share's page and clipboard workflow below to package it. Check that paragraph breaks and useful link destinations survive the intended paste.
+
 If the brief supplies no signature, omit it. Do not infer an author from a username, filesystem path, tool name, or example. Do not add a meeting offer or other commitment the user did not request.
 
 Inspect every screenshot before including it. Crop or annotate a copy with `aaron-demo mark <input.png> <output.png> --crop x0,y0,x1,y1 --box x0,y0,x1,y1:1` when useful. Check wording and numbers against visible evidence. Leave originals intact.

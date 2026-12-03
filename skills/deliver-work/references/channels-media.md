@@ -46,9 +46,36 @@ runtime ownership there. Its local HTML page is a review/paste artifact, not an
 external sharing URL. Videos require the appropriate attachment or accessible
 hosting step; text copying alone does not deliver the video.
 
-For plain chat/email, prepare the actual body and files directly. Inspect the
-channel's rendered draft when accessible: text, lists, links, images and attachments
-can differ from the authoring view. Avoid relying on unsupported formatting.
+### Preserve the message in its destination
+
+- **Teams and other chat.** For a Teams connector with an `html_content`
+  field, use it for messages with paragraphs, lists or labeled links. Send a
+  small HTML fragment using `<p>`, `<ol>` or `<ul>`, `<li>` and
+  `<a href="…">`. A newline inside HTML renders as whitespace. Escape text and
+  URL attribute values. Plain text works for a short acknowledgement. For
+  other chat systems use their supported rich-text or link syntax.
+- **Email.** Make the subject identify the result or requested decision. In
+  a reply, preserve the thread. Select the tool's HTML body mode when using
+  HTML paragraphs or links. For a plain-text body, use blank lines and put
+  each useful URL beside a short label. Check the actual recipients and
+  attachments on the draft.
+- **Paste-ready.** Use Share's supported markup and blank lines between
+  paragraphs. Inspect the generated page and the result of its intended copy
+  action. If the destination accepts plain text only, make sure the link
+  destination survives copying. An image or linked video may need its own
+  paste or attachment step.
+- **File handoff.** Name the file and its purpose in the covering message.
+  Point to the page, tab or section where the recipient should begin. Attach
+  the promised version or use a recipient-accessible link. For review or
+  editing, identify the editable source when the package also includes a PDF.
+
+Review the rendered draft or pasted body when the destination exposes it.
+Check that the greeting, paragraphs and numbered actions remain distinct and
+that each link label opens the intended resource. After an authorized send,
+read back the original message and attachment metadata. A connector that
+returns normalized text can confirm delivery but cannot prove visual layout.
+If the recipient reports a rendering defect, inspect the client view when
+available and repair the original within the user's scope.
 
 Check attachment names and versions, relative asset dependencies, link access
 and any required recipient sign-in. Sender access is not proof of recipient

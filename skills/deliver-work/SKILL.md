@@ -1,6 +1,6 @@
 ---
 name: deliver-work
-description: Turn completed or review-ready work into an audience-appropriate stakeholder message, release note or usable handoff. Use to choose delivery content, channel and supporting media, prepare the actual communication or release handoff, and carry verified status, access and next actions through delivery.
+description: Prepare stakeholder updates, requests, release notes and file handoffs for chat, email or paste-ready delivery. Use when a recipient needs to understand a result, make a decision, test something or use an artifact. Cover the actual message, its channel formatting, access and next action.
 ---
 
 # Deliver
@@ -41,8 +41,9 @@ Read only the applicable references:
 - [Requests](references/requests.md): any message that asks its receiver to
   review, run, test, approve, decide or send something back. It has a fixed
   shape and a check to run before handing it over.
-- [Channels and media](references/channels-media.md): chat, email, documents,
-  screenshots, video, attachment access and optional Share packaging.
+- [Channels and media](references/channels-media.md): use the destination's
+  body format for chat, email, pasted content and file handoffs. Check the
+  rendered paragraphs, links and attachments before reporting delivery.
 - [Release notes](references/release-notes.md): user-facing change explanation,
   applicability, action and honest release status.
 - [Release and operational handoff](references/release-handoff.md): concrete

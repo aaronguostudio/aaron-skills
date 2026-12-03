@@ -44,6 +44,14 @@ an excluded capability from a failed one and a proposal from a promise.
 
 ## Keep the body useful on its own
 
+For a multi-paragraph message, put a greeting on its own line when one is
+appropriate. Give each paragraph one job. Put a decision beside its consequence
+for the reader, and keep the evidence beside the claim or behind a short,
+descriptive link. Give independent actions their own list items. Link the
+words the reader will look for, such as “Dev acceptance criteria” or
+“editable forecast”. A short reply in an ongoing exchange can simply answer
+the question. For an action request, keep the order in the request guide.
+
 Put the important result and action in the text. A screenshot can show the control;
 a video can explain a sequence; neither should hide the only explanation of what
 the receiver is being asked to do. Use descriptive links and captions. Avoid
