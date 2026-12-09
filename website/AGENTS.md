@@ -18,9 +18,11 @@ Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts
 
 ## Aaron Skills visual direction
 
-On 2026-10-18 the user found the original floating ceramic islands and copper ribbons excessive and selected the second redesign mock: `exec-1fe16696-d2c1-42f2-bf16-ac2f112fb4b3.png` (Workflow Canvas). This supersedes the original 2026-10-17 art direction for the homepage. Use a white surface, near-black Inter typography, cobalt blue accents, a single flat workflow illustration, and a compact three-column Capture / Film / Share directory. Keep the page useful and restrained. Preserve the original published illustration files and URLs because README assets still depend on them; do not display them as homepage decoration. The five-stage method remains, with Understand/Build/Verify labelled as future direction. Default English with a working Chinese switch. The user approved this implementation and authorized publication on 2026-10-18.
+On 2026-10-18 the user found the original floating ceramic islands and copper ribbons excessive and selected the second redesign mock: `exec-1fe16696-d2c1-42f2-bf16-ac2f112fb4b3.png` (Workflow Canvas). This supersedes the original 2026-10-17 art direction for the homepage. Use a white surface, near-black Inter typography, cobalt blue accents, a single flat workflow illustration, and a compact three-column Capture / Film / Share directory. Keep the page useful and restrained. Preserve the original published illustration files and URLs because README assets still depend on them; do not display them as homepage decoration. The five-stage method remains, with Understand/Build/Verify labelled as future direction. Default English with a working Chinese switch.
 
-The user accepted the implemented preview and authorized committing, merging and deploying it to Vercel, with `skills.aaronguo.com` as the intended custom domain. Production must use the connected repository's committed `main` revision through Git deployment. Keep the website independent of the Demo runtime.
+Deploy `skills.aaronguo.com` through Vercel's Git integration from a committed `main`
+revision after the user authorizes the current deployment. Keep the website independent
+of the Demo runtime.
 
 The user requested lightweight image delivery and richer bilingual READMEs using
 the existing website art. Preserve the accepted artwork, use responsive WebP
@@ -51,11 +53,10 @@ older published art URLs for existing links.
 
 ## Presentation cover library
 
-On 2026-10-19 Aaron accepted the simple presentation-cover direction and requested a few dozen examples published on this website. Covers use one large image or color block, a strong title, restrained brand mark/subtitle, presenter and date. Keep them as presentation opening slides; do not turn them into website layouts with navigation, content cards or chapters. Extend the accepted geometric, photographic and sculptural styles with confident color and tactile materials. Preserve original generated PNGs and serve responsive WebP previews. The bilingual `/covers` gallery contains image samples; do not describe those images as editable slide templates or integrated runtime presets without implementing and verifying that capability.
+On 2026-10-19 Aaron accepted the simple presentation-cover direction. Covers use one large image or color block, a strong title, restrained brand mark/subtitle, presenter and date. Keep them as presentation opening slides; do not turn them into website layouts with navigation, content cards or chapters. Extend the accepted geometric, photographic and sculptural styles with confident color and tactile materials. Preserve original generated PNGs and serve responsive WebP previews. The bilingual `/covers` gallery contains image samples; do not describe those images as editable slide templates or integrated runtime presets without implementing and verifying that capability.
 
-On 2026-10-19 Aaron approved agent-led cover selection and authorized its website
-and skill release. Use a thumbnail gallery with family filters/search. The
-conversation is the default entry: recommend about three styles using content,
+Use a thumbnail gallery with family filters/search. The conversation is the
+default entry: recommend about three styles using content,
 audience and supplied brand, accept a number/name or delegated choice, then
 reuse the chosen configuration in the video. The web editor is optional and
 provides a copyable agent brief; do not require page/form/CLI use. Keep original
@@ -72,7 +73,6 @@ and bottom rule edge to edge across the viewport on every page, with only the
 inner navigation constrained to the shared content width. The cream background
 on Video layouts may remain; it must sit beneath a continuous full-width header.
 
-On 2026-10-20 Aaron approved the Forma collection and authorized publishing it.
 Keep the six cover/body treatments visually consistent with the accepted cream
 and olive editorial preview. Also offer two first-class unframed options: native
 video with a short bottom caption, and native video with a modest transcript

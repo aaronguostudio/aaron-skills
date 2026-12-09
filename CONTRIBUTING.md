@@ -1,6 +1,7 @@
 # Contributing
 
-Keep skills focused and host-neutral. Runtime prerequisites must be explicit.
+Keep skill entry points concise and host-neutral. Document runtime prerequisites
+explicitly and keep host-specific integrations optional in the capture contract.
 Use public fixtures; never commit customer adapters, recordings, browser state,
 credentials or generated evaluation logs. Review scope and permissions before
 recording a real application.
@@ -21,8 +22,10 @@ On Windows, call `python scripts/check.py --python <release>/.venv/Scripts/pytho
 instead; locate `<release>` through the runtime root’s `active.json`. POSIX uses
 `current/.venv/bin/python3`. This is the shared local/CI quality command. After runtime or packaging changes,
 export/install to a new directory outside Git, then run doctor and smoke. Inspect
-the generated video and page. Model evaluations are separate, explicit operations;
-ordinary tests must not call paid providers.
+the generated video and page. Report deterministic checks, browser tests, mocked
+provider tests, model-routing evaluations, and visual acceptance separately.
+Claim support only for platforms and agent hosts covered by the available evidence.
+Run model evaluations explicitly and keep paid provider calls out of ordinary tests.
 
 Both `ffmpeg` and `ffprobe` must launch from PATH before running the shared
 source gate. Missing tools fail before recording; required media tests do not skip.

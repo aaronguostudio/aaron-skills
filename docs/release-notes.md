@@ -62,3 +62,18 @@ for dependency terms.
 Built by [Aaron Guo](https://aaronguo.com), a product builder and engineer
 exploring practical AI workflows. Original project code is MIT; dependencies
 retain their own licenses.
+
+---
+
+# Historical website release approvals
+
+These approvals applied to the changes reviewed on the dates below. Each new
+publication requires explicit approval for that action.
+
+- **2026-10-18** — Aaron accepted the implemented Workflow Canvas homepage and
+  authorized committing, merging, and deploying it to Vercel, with
+  `skills.aaronguo.com` as the intended production domain.
+- **2026-10-19** — Aaron accepted the presentation-cover direction and requested
+  publication of a few dozen examples on the website. He approved agent-led cover
+  selection and authorized its website and skill release.
+- **2026-10-20** — Aaron approved the Forma layout collection and authorized its publication.
