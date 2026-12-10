@@ -48,6 +48,34 @@ try {
           assert.ok(await page.locator('main').isVisible(), `${route} main visible`);
           assert.ok(await page.getByRole('navigation', { name: language === 'zh' ? '主导航' : 'Main navigation', exact: true }).isVisible());
           assert.ok(await page.getByRole('heading', { level: 1 }).isVisible(), `${route} heading visible`);
+          // R1: a sticky, full-width header; only the inner navigation is constrained.
+          const header = page.locator('.site-header');
+          const r1 = await header.evaluate(el => {
+            window.scrollTo(0, document.documentElement.scrollHeight);
+            const rect = el.getBoundingClientRect();
+            const inner = el.querySelector('.site-header-inner').getBoundingClientRect();
+            return { position: getComputedStyle(el).position, top: rect.top, width: rect.width, innerWidth: inner.width, viewport: document.documentElement.clientWidth };
+          });
+          assert.equal(r1.position, 'sticky', 'R1 sticky header: .site-header must stay at the top (position: sticky)');
+          assert.ok(Math.abs(r1.top) <= 1, `R1 sticky header: the header must keep painting at the viewport top after scrolling (top ${r1.top}px)`);
+          assert.ok(Math.abs(r1.width - r1.viewport) <= 1, `R1 sticky header: the white surface and bottom rule must span the full viewport width (${r1.width}px vs ${r1.viewport}px); keep .site-header full-width and constrain .site-header-inner`);
+          if (width === 1440) assert.ok(r1.innerWidth < r1.width - 1, 'R1 sticky header: constrain .site-header-inner, not the header surface, to the content width');
+          await page.evaluate(() => window.scrollTo(0, 0));
+          // R4: a bilingual GitHub icon link right of the language switch, outside the nav.
+          const github = page.locator('.header-github');
+          assert.equal(await github.count(), 1, 'R4 GitHub link: exactly one .header-github icon link');
+          const githubName = await github.getAttribute('aria-label') ?? '';
+          assert.ok(/GitHub/.test(githubName) && /[一-鿿]/.test(githubName) === (language === 'zh'), `R4 GitHub link: give the icon an accessible name in the page language via aria-label (got "${githubName}")`);
+          assert.equal(await github.getAttribute('title'), githubName, 'R4 GitHub link: the tooltip (title) must match the accessible name');
+          assert.ok(await github.evaluate(el => { const r = el.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; }), 'R4 GitHub link: the hit area must be at least 44x44px');
+          assert.ok(await page.evaluate(() => document.querySelector('.header-github').getBoundingClientRect().left >= document.querySelector('.language-switch').getBoundingClientRect().right - 1), 'R4 GitHub link: the icon must sit to the right of the EN/中文 switch');
+          assert.equal(await page.getByRole('navigation', { name: language === 'zh' ? '主导航' : 'Main navigation', exact: true }).locator('.header-github').count(), 0, 'R4 GitHub link: keep it separate from the content navigation');
+          if (width === 390) assert.ok(await page.evaluate(() => {
+            const brand = document.querySelector('.wordmark').getBoundingClientRect();
+            const tools = document.querySelector('.header-tools').getBoundingClientRect();
+            const nav = document.querySelector('.site-header nav').getBoundingClientRect();
+            return Math.abs(brand.top + brand.height / 2 - tools.top - tools.height / 2) <= 3 && nav.top >= Math.max(brand.bottom, tools.bottom) - 3;
+          }), 'R4 GitHub link: at 390px the brand and utilities must share a row above the content links');
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${route} ${width}px ${language}: horizontal overflow`);
           if (['/presentation','/covers','/layouts'].includes(route)) {
             assert.ok(await page.locator('.ps-workspace').isVisible(), `${route} shows the presentation workspace`);
@@ -68,6 +96,13 @@ try {
             assert.equal(await navigation.locator('a[href$="#skills"]').count(), 1);
             assert.equal(await navigation.locator('a[href$="#workflow"]').count(), 0);
             assert.ok(await page.locator('#workflow').count(), 'legacy workflow anchor remains available');
+            // R2: an in-page anchor the site links to clears the sticky header.
+            const headerHeight = await page.locator('.site-header').evaluate(el => el.getBoundingClientRect().height);
+            await page.locator('a[href="#skills"]').first().click();
+            await page.waitForFunction(() => window.location.hash === '#skills' && window.scrollY > 0);
+            const anchorTop = await page.locator('#skills').evaluate(el => el.getBoundingClientRect().top);
+            assert.ok(anchorTop >= headerHeight - 1, `R2 anchor clearance: #skills opens ${anchorTop}px from the top, hidden under the ${headerHeight}px sticky header; add scroll-padding-top of at least the header height to the root scroller`);
+            await page.evaluate(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search); window.scrollTo(0, 0); });
             const graph = page.locator('.workflow-graph');
             assert.equal(await graph.getAttribute('data-reduced-motion'), 'true');
             assert.equal(await graph.locator('.workflow-node').count(), 5);
@@ -108,6 +143,12 @@ try {
             await page.getByRole('button', { name: language === 'zh' ? '了解 Film ↗' : 'Explore Film ↗', exact: true }).click();
             const dialog = page.getByRole('dialog', { name: 'Film', exact: true });
             assert.ok(await dialog.isVisible());
+            // R3: the open dialog renders above the sticky header.
+            assert.ok(await dialog.evaluate(el => {
+              const rect = document.querySelector('.site-header').getBoundingClientRect();
+              const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return at === el || el.contains(at);
+            }), 'R3 layering: the open dialog must paint above the sticky header; a native modal dialog belongs to the top layer');
             await dialog.getByRole('button', { name: language === 'zh' ? '关闭详情' : 'Close details' }).click();
             assert.equal(await dialog.isVisible(), false);
           }
@@ -117,6 +158,22 @@ try {
         }
       } finally { await page.close(); }
     }
+  }
+  // R3: the focused keyboard skip link renders above the sticky header.
+  for (const width of [390, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    try {
+      await page.goto(origin + '/', { waitUntil: 'networkidle' });
+      await page.keyboard.press('Tab');
+      assert.ok(await page.locator('.skip-link').evaluate(el => {
+        if (document.activeElement !== el) return false;
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return at === el || el.contains(at);
+      }), 'R3 layering: the focused skip link must paint above the sticky header; keep its z-index above the header');
+      console.log(`PASS ${width}px skip link layering`);
+    } finally { await page.close(); }
   }
   // Preview, choose and hand off without leaving the workspace; old links remain usable.
   {

@@ -77,3 +77,8 @@ publication requires explicit approval for that action.
   publication of a few dozen examples on the website. He approved agent-led cover
   selection and authorized its website and skill release.
 - **2026-10-20** — Aaron approved the Forma layout collection and authorized its publication.
+- **2026-10-20** — Aaron approved the revised homepage introduction and all eight narrated
+  examples in his own voice (Eleven v4, one pitch-preserving 1.2× delivery pass).
+- **2026-10-26** — Aaron authorized integrating the completed instruction skills into `main`,
+  verifying the full installation and publishing v1.0.0, which includes Shape, Build, Verify,
+  Capture, Film, Deliver and Share in standard setup.
