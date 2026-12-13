@@ -1,3 +1,4 @@
+import { Housecut, housecutLink } from './Housecut';
 import ReleaseNotes from './ReleaseNotes';
 import {PresentationProvider} from './PresentationChoices';
 import {PresentationStudio} from './PresentationStudio';
@@ -295,7 +296,7 @@ export function App() {
             <a href={`${home}#examples`}>{language === "zh" ? "案例" : "Examples"}</a>
             <a href={`/presentation${language === "zh" ? "?lang=zh" : ""}`} aria-current={isPresentationPage ? "page" : undefined}>{language === "zh" ? "视频呈现" : "Video presentation"}</a>
             <a href={`/releases${language === "zh" ? "?lang=zh" : ""}`} aria-current={isReleasesPage ? "page" : undefined}>{language === "zh" ? "更新" : "Updates"}</a>
-            <a href="https://skills.aaronguo.com/housecut" title={language === "zh" ? "打开团队视频工作区" : "Open the team video workspace"}>Housecut</a>
+            <a className="hc-nav" href={housecutLink(language)} title={language === "zh" ? "免注册，直接规划故事" : "Plan a story without signing up"}>Housecut <ArrowUpRightIcon aria-hidden size={15}/></a>
           </nav>
           <div className="header-tools">
             <div
@@ -348,10 +349,11 @@ export function App() {
               <a className="button button-dark" href="#skills">{language === "zh" ? "看看这些能力" : "Explore the capabilities"}<Arrow /></a>
               {introduction?.video && <button className="hero-intro-link" onClick={() => setIntroductionOpen(true)} aria-haspopup="dialog">{language === "zh" ? "听 Aaron 介绍" : "Meet Aaron Skills"}<span aria-hidden="true">▷</span></button>}
             </div>
-            <p className="hero-scope">{language === "zh" ? "v1.0.1 已发布 · 五项能力，七个 Skills" : "v1.0.1 released · Five capabilities, seven skills"}</p>
+            <p className="hero-scope">{language === "zh" ? "v1.3.0 已发布 · " : "v1.3.0 released · "}<a href="#housecut">{language==="zh" ? "用 Housecut 规划你的下一个故事" : "Plan your next story with Housecut"}</a></p>
           </div>
           <WorkflowGraph language={language} />
         </section>
+        <Housecut language={language} />
         <SkillEssentials language={language} onExploreDemo={setSelected} />
         <Showcases language={language} cases={review?.cases} />
         <section className="layout-teaser wrap"><p className="eyebrow">{language === "zh" ? "让产品成为主角" : "LET THE PRODUCT LEAD"}</p><h2>{language === "zh" ? "从开场，到每一帧。" : "From the opening to every frame."}</h2><p>{language === "zh" ? "6 组封面与视频页搭配，另加 2 种无装饰背景的简洁版。" : "Six cover and video treatments. Two unframed options. One clear story."}</p><a className="text-link" href={`/presentation${language === "zh" ? "?lang=zh" : ""}`}>{language === "zh" ? "探索视频版式" : "Explore the video collection"}<Arrow /></a></section>

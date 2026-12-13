@@ -102,3 +102,11 @@ needs Film's renderer) and `tests/readme-media.test.mjs` (README GIF budget).
 - The header's white surface keeps links legible; the cream background of Video layouts may
   stay beneath it. Use the classic circular GitHub Mark (Octicons), not the cat-shaped
   Phosphor icon.
+
+## Housecut
+
+Keep the five-capability graph and personal welcome. Introduce Housecut through a
+fictional brief that readers can switch between audiences. Carry only the example
+identifier, chosen audience and language into the planner. Keep private drafts,
+account access and payments on the Housecut side. The planner is usable before
+sign-in. Production uses the existing `/housecut` redirect.

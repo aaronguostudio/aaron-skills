@@ -83,16 +83,30 @@ try {
             if(width===390) {assert.ok(await page.locator('.ps-cover-strip').isVisible(), 'mobile cover choices visible'); assert.ok(await page.locator('.ps-layout-strip').isVisible(), 'mobile layout choices visible');}
           }
           if (route === '/releases') {
-            assert.equal(await page.locator('.release-entry').count(), 6);
-            assert.equal(await page.locator('.release-entry').first().locator('.release-version').innerText(), 'v1.0.1');
-            assert.equal(await page.locator('.release-entry').first().locator('h2').innerText(), language === 'zh' ? '更可靠的检查' : 'More dependable reviews');
-            assert.ok((await page.locator('.release-entry').first().locator('a').getAttribute('href')).endsWith('/tag/v1.0.1'));
+            assert.equal(await page.locator('.release-entry').count(), 7);
+            assert.equal(await page.locator('.release-entry').first().locator('.release-version').innerText(), 'v1.3.0');
+            assert.equal(await page.locator('.release-entry').first().locator('h2').innerText(), language === 'zh' ? '在 Housecut 复用团队模板' : 'Shared templates in Housecut');
+            assert.ok((await page.locator('.release-entry').first().locator('a').getAttribute('href')).endsWith('/tag/v1.3.0'));
           }
           if (route === '/') {
             const navigation = page.getByRole('navigation', { name: language === 'zh' ? '主导航' : 'Main navigation' });
             const housecut = navigation.getByRole('link', { name: 'Housecut', exact: true });
             assert.ok(await housecut.isVisible());
-            assert.equal(await housecut.getAttribute('href'), 'https://skills.aaronguo.com/housecut');
+            const storyUrl = 'https://skills.aaronguo.com/housecut' + (language === 'zh' ? '?lang=zh' : '');
+            assert.equal(await housecut.getAttribute('href'), storyUrl);
+            const entry = page.getByRole('region', { name: language === 'zh' ? '用 Housecut 讲故事' : 'Tell a story with Housecut' });
+            assert.ok(await entry.isVisible(), 'Make the Housecut guest experience discoverable on the homepage');
+            assert.equal(await entry.getByRole('link', {name: language === 'zh' ? '免费规划故事' : 'Plan a story free'}).getAttribute('href'), storyUrl);
+            await entry.getByRole('button',{name:language==='zh'?'投资人':'Investors'}).click();
+            assert.match(await entry.innerText(), language === 'zh' ? /第二家酒店/ : /second hotel/i);
+            const sampleURL = new URL(await entry.getByRole('link',{name:language==='zh'?'试试这个提纲':'Try this outline'}).getAttribute('href'));
+            assert.equal(sampleURL.searchParams.get('example'), 'courtyard');
+            assert.equal(sampleURL.searchParams.get('audience'), 'investors');
+            assert.equal(sampleURL.searchParams.has('lang'), language==='zh');
+            if (process.env.WEBSITE_REVIEW_DIR) {
+              await entry.locator('img').evaluate(image => image.decode());
+              await entry.screenshot({ path: path.join(process.env.WEBSITE_REVIEW_DIR, 'housecut-' + language + '-' + width + '.png') });
+            }
             assert.equal(await navigation.locator('a[href$="#skills"]').count(), 1);
             assert.equal(await navigation.locator('a[href$="#workflow"]').count(), 0);
             assert.ok(await page.locator('#workflow').count(), 'legacy workflow anchor remains available');

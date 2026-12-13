@@ -1,6 +1,7 @@
 import React from 'react';
 
 const releases = [
+  {version:'1.3.0', date:'2026-11-22', en:{title:'Shared templates in Housecut', text:'Connect a computer to use a published team template in Film. New projects pick up the latest template. Existing projects keep their approved version. You choose which finished videos to upload.'}, zh:{title:'在 Housecut 复用团队模板', text:'连接电脑后，Film 可以使用团队已发布的模板。新项目采用最新版，已有项目保留已确认的版本。视频在本机渲染，由你决定上传哪些成片。'}},
   {version:'1.0.1', date:'2026-10-27', en:{title:'More dependable reviews', text:'Verify now connects checks to the work being reviewed, compares interface changes with their intended design, and makes remaining uncertainty clearer.'}, zh:{title:'更可靠的检查', text:'Verify 将检查结果与正在审阅的成果对应起来，对照既定设计检查界面变化，并更清楚地说明尚未确认的部分。'}},
   {version:'1.0.0', date:'2026-10-26', en:{title:'A complete workflow, in your hands', text:'Shape, Build, Verify, Capture, Film, Deliver and Share are now included in the standard setup. Choose the skills that fit your work; there is no required sequence.'}, zh:{title:'完整工作流程，按需使用', text:'标准安装现已包含 Shape、Build、Verify、Capture、Film、Deliver 和 Share。根据工作需要选择使用，无须遵循固定顺序。'}},
   {version:'0.6.1', date:'2026-10-26', en:{title:'Hide selected details in a video', text:'Add or revise solid masks on a recorded walkthrough without recording the application again. Masks also appear in rendered review stills and previews.'}, zh:{title:'遮盖视频中的指定内容', text:'可以在已有录制上添加或调整实色遮盖，无须重新操作应用。遮盖也会出现在视频预览和审阅静帧中。'}},
