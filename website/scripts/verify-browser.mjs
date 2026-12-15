@@ -83,12 +83,21 @@ try {
             if(width===390) {assert.ok(await page.locator('.ps-cover-strip').isVisible(), 'mobile cover choices visible'); assert.ok(await page.locator('.ps-layout-strip').isVisible(), 'mobile layout choices visible');}
           }
           if (route === '/releases') {
-            assert.equal(await page.locator('.release-entry').count(), 7);
-            assert.equal(await page.locator('.release-entry').first().locator('.release-version').innerText(), 'v1.3.0');
-            assert.equal(await page.locator('.release-entry').first().locator('h2').innerText(), language === 'zh' ? '在 Housecut 复用团队模板' : 'Shared templates in Housecut');
-            assert.ok((await page.locator('.release-entry').first().locator('a').getAttribute('href')).endsWith('/tag/v1.3.0'));
+            const entries = page.locator('.release-entry');
+            const latest = entries.first();
+            assert.deepEqual({
+              versions: await entries.locator('.release-version').allTextContents(),
+              title: await latest.locator('h2').innerText(),
+              href: await latest.getByRole('link').getAttribute('href'),
+            }, {
+              versions: ['v1.4.0', 'v1.3.0', 'v1.0.1', 'v1.0.0', 'v0.6.1', 'v0.5.1', 'v0.4.0', 'v0.3.0'],
+              title: language === 'zh' ? '测试能发现哪些错误？' : 'Which mistakes can your tests catch?',
+              href: 'https://github.com/aaronguostudio/aaron-skills/releases/tag/v1.4.0',
+            });
           }
           if (route === '/') {
+            assert.match(await page.locator('.hero-scope').innerText(),
+              language === 'zh' ? /^v1\.4\.0 已发布/ : /^v1\.4\.0 released/);
             const navigation = page.getByRole('navigation', { name: language === 'zh' ? '主导航' : 'Main navigation' });
             const housecut = navigation.getByRole('link', { name: 'Housecut', exact: true });
             assert.ok(await housecut.isVisible());
