@@ -1,6 +1,6 @@
 ---
 name: verify-delivery
-description: Verify whether an existing website, application, presentation, document, report or reusable template is ready for its intended use. Inspect the actual deliverable against the brief, repair issues within scope, recheck and report evidence and remaining limits. Use for acceptance checks and delivery reviews.
+description: Check actual applications, websites, reports, presentations, documents and templates for their intended use. Use for acceptance, independent software verification, test quality, mutation testing and delivery reviews. Repair within scope, recheck and report gaps.
 ---
 
 # Verify
@@ -30,6 +30,9 @@ automation run cannot establish that a report answers its question.
 
 Read only the applicable references:
 
+- [Software test evidence](references/test-evidence.md) for code changes and
+  test reviews. Choose effort by risk. Run the included fault checks when
+  they fit or use the project's equivalent. Prepare the cases yourself.
 - [Websites and applications](references/web.md): user paths, state, authoritative
   effects, automation and relevant device/access checks.
 - [Presentations](references/presentations.md): rendered slides, charts, argument,
@@ -54,6 +57,46 @@ semantic inspection. Use existing tests where they test the right promise.
 For executable checks, retain the command, relevant input/revision, outcome and
 material failures/skips. A build, unit suite and visual comparison support
 different claims; do not collapse them into one passed label.
+
+## Every software feature
+
+Run these checks as part of the feature without waiting for a separate review
+request. Derive the expected outcome from the accepted behavior before reading
+the implementation when possible. Reuse existing evidence for the exact change.
+
+- **Symmetry.** Exercise both directions. Reverse the order, swap the roles or
+  test both sides of a boundary. State the expected result for each side.
+- **Isolation.** Choose a neighboring record, user or field that should stay
+  unchanged. Check it alongside the intended change at the owning boundary.
+- **Mutation testing.** Hold the checks fixed. Show that a plausible fault
+  fails the relevant assertion and that the correct implementation passes.
+  Use the old behavior, a known-bad fixture or an isolated copy. Never inject
+  faults into shared environments. A setup error cannot count as detection.
+
+Use project tools or run [the local helper](references/test-evidence.md) with
+`--feature`. If a direction or
+neighbor has no meaning, explain why. Mark blocked checks unverified. Repair
+misses within scope and rerun. Report the remaining risks first and keep the
+commands and evidence available. Respect read-only requests.
+
+**Check what the test can distinguish.** For a consequential claim, trace the
+expected result to an independent source and the observation to the work under
+test. Look for a plausible wrong result that could still pass. Inspect an
+existing failing example or try that fault safely in isolation, keeping the
+check fixed. Confirm the intended failure and the passing result. Respect
+read-only scope. Distinguish weak evidence from a demonstrated product defect.
+
+For generated suites, distinguish cases run from behaviors established. Check
+each distinct assertion path. A failure in one can hide an ineffective neighbor.
+Exclude constant observations, self-comparisons, checks of a mock's own setup,
+duplicates and skips from claims of additional coverage. A case can legitimately
+ignore a fault outside its promise.
+
+For high-impact changes, derive the acceptance checks independently of the
+patch. Keep the original expectations protected and compare changes to tests
+and fixtures. Run the checks against the actual candidate. Automate repair
+and recheck within scope. Keep the report short by leading with exceptions
+and decisions. Link the detailed evidence instead of listing every green test.
 
 Reuse prior evidence when its artifact/version, environment, inputs and method
 are relevant and still valid. Do not simply inherit a "passed" label, but do not

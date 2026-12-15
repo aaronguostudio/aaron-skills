@@ -99,8 +99,55 @@ behavior. Keep simulated data, inactive controls and untested integrations
 visible as such. A screenshot cannot prove persistence; a file that opens cannot
 prove its argument or calculations are correct.
 
-A separate Verify pass can reassess the actual deliverable and its evidence for
-the next use. It is optional and does not defer or replace these ongoing checks.
+## Every software feature
+
+Run these checks as part of the feature without waiting for a separate review
+request. Derive the expected outcome from the accepted behavior before reading
+the implementation when possible. Reuse existing evidence for the exact change.
+
+- **Symmetry.** Exercise both directions. Reverse the order, swap the roles or
+  test both sides of a boundary. State the expected result for each side.
+- **Isolation.** Choose a neighboring record, user or field that should stay
+  unchanged. Check it alongside the intended change at the owning boundary.
+- **Mutation testing.** Hold the checks fixed. Show that a plausible fault
+  fails the relevant assertion and that the correct implementation passes.
+  Use the old behavior, a known-bad fixture or an isolated copy. Never inject
+  faults into shared environments. A setup error cannot count as detection.
+
+Use project tools or the Verify helper in feature mode. If a direction or
+neighbor has no meaning, explain why. Mark blocked checks unverified. Repair
+misses within scope and rerun. Report the remaining risks first and keep the
+commands and evidence available. Respect read-only requests.
+
+**Protect the user's outcome while building.** For code changes, take a
+concrete success and a plausible silent failure from the brief. Identify
+what must stay unchanged. Follow the project's existing test workflow.
+For state changes, retries, money, access or irreversible effects, reserve
+an independent acceptance example before implementing when practical.
+Keep its expected result and reviewer's pin outside the builder's edits.
+Check the owning state with safe data. A copy edit needs only relevant checks.
+
+**Show what a check can catch.** For each new or changed test or evaluator,
+name a plausible wrong result. Derive the expectation from the agreed behavior
+or an independent example. Exercise the real outcome even when dependencies
+are simulated. Replace checks that always return the same value, compare a
+result to itself or only confirm their own mock setup.
+
+Try a new test on the original code first. If it already passes,
+use a known-bad example or introduce the fault in an isolated copy. Hold the
+check fixed. Show each distinct assertion failing for the intended reason and
+passing on the correct result. Keep it passing when only internals change.
+A setup error proves nothing about the behavior.
+Record the command and fault caught in the existing handoff, or say what
+remains unverified. Reuse one run across cases when it shows each result.
+
+When a meaningful fault escapes, add a regression that demonstrates the gap,
+repair within scope and rerun the original and neighboring cases. When a
+test rejects harmless refactoring, check the promised behavior directly.
+Use the project's mutation tools where available. Verify's optional fault
+runner can challenge focused modules. Otherwise run the same controls with
+existing tools. Finish the checks here even when no separate Verify pass runs.
+Surface exceptions that need a decision, with evidence available on request.
 
 Carry feedback into every affected part of the actual deliverable, including
 interaction, content, data meaning, examples and handoff. Check that those parts

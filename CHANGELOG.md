@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 — 2026-12-14
+
+- Build and Verify now check opposite cases and unaffected neighbors on every
+  software feature, and prove that the intended assertions catch a realistic fault.
+- Run a local Python 3.11+ helper with `--feature` to check the case mapping,
+  replay protected probes on isolated inputs and see unresolved gaps. Project
+  test tools remain supported. The included example uses synthetic data.
+- Keep all seven skill names and the existing runtime. Review this workflow
+  update within the `demo-1.2` compatibility epoch.
+
 ## 1.3.0
 
 - Connect a local agent to a Demo Studio team, resolve its approved Film template and reuse a pinned release offline.

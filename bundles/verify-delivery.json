@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "verify-delivery",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "skills": [
     "verify-delivery"
   ],
@@ -9,9 +9,14 @@
     "LICENSE",
     "bundles/verify-delivery.json",
     "docs/verify-delivery.md",
+    "examples/feature-blueprint/model.mjs",
     "docs/verify-delivery-evaluation.md",
     "skills/verify-delivery/SKILL.md",
     "skills/verify-delivery/agents/openai.yaml",
+    "skills/verify-delivery/examples/fieldnote/plan.json",
+    "skills/verify-delivery/examples/fieldnote/probe.mjs",
+    "skills/verify-delivery/references/test-evidence.md",
+    "skills/verify-delivery/scripts/verify_checks.py",
     "skills/verify-delivery/references/web.md",
     "skills/verify-delivery/references/presentations.md",
     "skills/verify-delivery/references/documents-reports.md",

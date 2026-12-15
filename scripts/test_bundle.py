@@ -1,4 +1,5 @@
 """Observable packaging and registration invariants; no downloads or client access."""
+import doctest
 import json
 import os
 from pathlib import Path
@@ -85,6 +86,22 @@ class BundleTests(unittest.TestCase):
             for name in expected:
                 self.assertTrue((output / 'skills' / name / 'SKILL.md').is_file())
                 self.assertTrue((output / 'skills' / name / 'agents/openai.yaml').is_file())
+
+    def test_exported_verify_exercise_detects_missed_and_overbroad_writes(self):
+        with tempfile.TemporaryDirectory(prefix='verify-example-') as directory:
+            output = Path(directory) / 'bundle'
+            bundle.build(output)
+            guide = output / 'docs/verify-delivery-evaluation.md'
+            example = doctest.DocTestParser().get_doctest(
+                guide.read_text(encoding='utf-8'), {}, 'ticket scope', str(guide), 0)
+            result = doctest.DocTestRunner().run(example, clear_globs=False)
+            self.assertEqual(result.failed, 0)
+            # A broken observation and a matching edit to its sample output can agree.
+            # Keep an independent control that closes only the wrong team's ticket.
+            observe = example.globs['observe']
+            statement = "UPDATE ticket SET status = 'closed' WHERE number = 7 AND team IN ({})"
+            self.assertEqual(observe(statement.format("'North'")), (True, True))
+            self.assertEqual(observe(statement.format("'South'")), (False, False))
 
     def test_export_never_overwrites_or_exports_into_source(self):
         with tempfile.TemporaryDirectory() as directory:

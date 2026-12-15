@@ -211,6 +211,14 @@ and decision status intact. A recommended option is still a recommendation when
 copied into a ticket. Include the reason behind a consequential constraint when
 it prevents the receiver from undoing it. Use source pointers where available.
 
+For a software feature, include opposing boundary examples, an unaffected
+neighbor and a plausible fault the acceptance check should catch. Hand these
+to the builder with the source of the expected behavior.
+
+When two plausible outcomes could both fit the wording, use a concrete example
+to expose the difference. Include what must stay unchanged when that matters.
+Keep an unresolved choice visible until the owner or an accepted source settles it.
+
 Keep the main thread focused on what this receiver needs to understand or decide.
 Place material uncertainty next to the claim it affects, and disclose detailed
 source audits and implementation notes where they can be consulted without

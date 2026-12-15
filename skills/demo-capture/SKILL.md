@@ -14,6 +14,9 @@ Use the installed `aaron-demo` CLI. If it is unavailable, explain that this skil
 
 1. Identify the feature, target application, environment, intended evidence, audience and output aspect ratio from the user's brief. For a new video offer 16:9, 9:16, 1:1 or the original proportions; recommend a format for its use. Carry forward explicit series choices, and do not infer them from an old render. Choose a viewport that fits the application and leaves space for captions in the selected output; confirm dense UI remains readable. Capture accepts `--viewport WIDTHxHEIGHT` (even dimensions 320–3840); omitted keeps the 1440x900 legacy default. Reuse `<project>/demo-capture/config.mjs` and `walks/*.mjs`. If absent, author an adapter for the actual UI using `aaron-demo docs project-adapters`; inspect labels and behavior first.
 2. Run `aaron-demo capture --project <project> --list` to inspect walks and environment flags.
+   If the same screen could appear after a failed action, identify the view that
+   would distinguish the outcomes. For a save, show the right record after
+   reopening it when authorized. Otherwise limit the claim to what is visible.
 3. Capture with `aaron-demo capture --project <project> --env <env> --walk <walk>`. A real sign-in is done by the user in the visible browser; warn them when a sign-in window may open. Never type their credentials.
 4. Inspect `capture.json`. A failed run is evidence to fix the walk, not a deliverable video. For a passed run, hand off to the companion walkthrough-video skill for its cover/body/brand selection and static-preview checkpoint before narration or full rendering. Reuse accepted presentation choices; capture success alone is not a presentation choice.
 

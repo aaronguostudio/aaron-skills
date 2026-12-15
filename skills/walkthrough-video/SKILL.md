@@ -14,6 +14,10 @@ Runtime requirements: Requires the aaron-demo Demo bundle, a verified platform (
 
 Make masking decisions autonomously from the brief, audience and relevant project rules. With no concrete reason to mask, continue unchanged without a privacy questionnaire; internal demos, declared mock data, Dev/UAT and financial-looking fields alone do not justify extra confirmation. Reuse prior choices and accept later corrections. For an explicit masking request or clear contextual need, read `aaron-demo docs data-masking`, apply the known scope through a local derivative and include it in the ordinary preview. Ask one focused question only when a consequential ambiguity remains. Solid rectangles are supported; automatic detection, tracking and blur are not. Masking changes reuse the recording and need no separate approval checkpoint.
 
+Check the story across each cut. If the edit makes a preview look like a
+completed action or a different record look like the result, restore the
+identifying context or narrow the narration to what the footage supports.
+
 ## Confirm the presentation before production
 
 Read `aaron-demo docs video-layouts` (the “Presentation decision and preview” workflow) before a new video. Keep cover, opening card, video-body layout and corporate identity as separate decisions. A selected cover, an old render, a template default or “make a video” does not approve a decorated body or company branding.

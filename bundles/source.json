@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.3.0",
+  "version": "1.4.0",
   "files": [
     ".claude-plugin/marketplace.json",
     ".claude-plugin/plugin.json",
@@ -336,6 +336,7 @@
     "scripts/test_revise_capture.py",
     "scripts/test_setup.py",
     "scripts/test_updates.py",
+    "scripts/test_verify_checks.py",
     "scripts/updates.py",
     "scripts/verify-installed.mjs",
     "scripts/verify-lifecycle.py",
@@ -373,6 +374,10 @@
     "skills/paste-ready-update/agents/openai.yaml",
     "skills/verify-delivery/SKILL.md",
     "skills/verify-delivery/agents/openai.yaml",
+    "skills/verify-delivery/examples/fieldnote/plan.json",
+    "skills/verify-delivery/examples/fieldnote/probe.mjs",
+    "skills/verify-delivery/references/test-evidence.md",
+    "skills/verify-delivery/scripts/verify_checks.py",
     "skills/verify-delivery/references/documents-reports.md",
     "skills/verify-delivery/references/presentations.md",
     "skills/verify-delivery/references/templates-automation.md",

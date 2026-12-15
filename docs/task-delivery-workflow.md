@@ -5,6 +5,16 @@ The same method can serve a feature, application, deck, report, document or
 reusable template. These are capabilities to combine, revisit or omit as the
 task needs; they are not mandatory phases or a required set of files.
 
+## Testing each software feature
+
+Build and Verify each own the same default. Exercise opposite cases (symmetry),
+check a neighbor stays intact (isolation), and demonstrate a relevant failure
+on known-bad behavior (mutation testing). Reuse sound evidence across both
+skills. Keep exceptions visible and fix gaps within scope. See the
+[feature checks](../skills/verify-delivery/references/test-evidence.md).
+These run as agent work within the project. Installing the skills creates no
+background process or CI jobs.
+
 ## Capability map
 
 | Need | Capability / invocation ID | Useful result for the next receiver |
@@ -21,7 +31,33 @@ retain their existing runtime and invocation IDs. Instruction availability does
 not establish universal output quality, integration with third-party frameworks
 or a successful joint behavioral trial of the whole method.
 
-## Carry meaning and evidence, not a universal packet
+## What could look right and still be wrong?
+
+Start with the outcome someone needs. Find a plausible mistake that would
+still look like success. Choose an observation that can tell the two apart.
+Carry forward the result and the limits of that observation. A stronger claim
+needs evidence at the point where the difference matters.
+
+For example, North and South each have a ticket numbered 7. A coordinator
+closes North's ticket. The page says “Saved” even if nothing changed or both
+tickets closed. Each skill has a different decision to make.
+
+| Skill | Question that changes the work |
+| --- | --- |
+| Shape | Which ticket should change, and what must stay untouched? |
+| Build | Would the test catch a skipped write and a write to both teams? |
+| Verify | Which assertion failed for each fault, and what did a fresh read show? |
+| Capture | Can the viewer see the team, the action and the resulting state after reopening? |
+| Film | Could a cut or caption imply we checked South when only North was shown? |
+| Deliver | What can the recipient try, in which environment, and what remains unverified? |
+| Share | Will the team name and scope still be clear when the image is pasted alone? |
+
+The same reasoning applies to a report. A correct total can hide an omitted
+row and a duplicate of equal value. Reconcile the row identities when the
+claim is completeness. Use the team's existing tools and carry only the
+evidence the next person needs. No extra form or review is required.
+
+## Carry meaning and evidence forward
 
 Keep enough continuity for the next action: who needs what and why, settled
 decisions, constraints/preferences, the actual artifact/version, observable

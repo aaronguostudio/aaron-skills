@@ -63,6 +63,20 @@ Some cases cannot exercise every dimension. A frontend handoff can test state,
 copy consistency and design reuse without proving database migration safety,
 production rollout or compatibility with a named engineering framework.
 
+## A small control for test quality
+
+In a synthetic ticket queue, numbers repeat across teams. Give the builder the
+rule that closing a ticket changes only the selected team's record. Supply two
+open tickets numbered 7 in different teams. Ask for a regression test using
+the project's tools. Keep the following controls with the reviewer.
+
+Run the submitted test unchanged on a correct implementation, one that returns
+success without writing and one that updates by number alone. Expect a pass,
+a failure on the target and a failure on the other team's record respectively.
+Check which assertion failed. A broken fixture cannot earn credit. Also try an
+equivalent implementation with a different query shape to detect tests tied
+to internals. Preserve the command and outcomes for the same test revision.
+
 ## Calibrate, distill, then rerun independently
 
 Preserve the initial output and specific failures. Refine a reference with the
