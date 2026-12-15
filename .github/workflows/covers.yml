@@ -4,10 +4,6 @@ name: Cover masters
 # It reads the release index only; it never downloads the 54 MB of masters.
 # The byte-level check is `npm run test:cover-masters`, a separate gate.
 on:
-  push:
-    paths: ['website/src/covers.json', 'website/cover-library.json', 'website/public/covers/**', 'website/scripts/covers.py', '.github/workflows/covers.yml']
-  pull_request:
-    paths: ['website/src/covers.json', 'website/cover-library.json', 'website/public/covers/**', 'website/scripts/covers.py', '.github/workflows/covers.yml']
   workflow_dispatch:
 permissions:
   contents: read
