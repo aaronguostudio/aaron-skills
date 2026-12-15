@@ -36,6 +36,12 @@ replace that flow. Check the affected normal path after a failure-path repair.
 Add a focused regression when a repeatable behavioral defect warrants it; don't
 manufacture tests for a harmless wording change or tests that only mirror code.
 
+For a save that promises to change only North's ticket 7, ask which check would
+catch a missed write and which would catch a write to South's ticket 7 as well.
+A success banner can appear in both cases. Reading North back catches the first.
+Reading South back catches the second. If the fixture only contains North,
+report the limit on team isolation even when every existing assertion passes.
+
 ## Check experience and access
 
 Inspect applicable device sizes, realistic content lengths and data scale.

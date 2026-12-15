@@ -29,11 +29,16 @@ a focused proposal, an interactive interface sketch, acceptance checks, a
 storyboard and a copyable handoff. These illustrate the methods; they are not
 release or benchmark evidence.
 
-**v1.0.1 installs all seven skills** through the standard setup below: Shape, Build,
+**v1.4.0 installs all seven skills** through the standard setup below: Shape, Build,
 Verify, Capture, Film, Deliver and Share. Shape / Build / Verify / Deliver are
 portable instructions with no service dependency; Capture / Film / Share use the
 existing local Demo toolchain. Keep the [existing invocation IDs](docs/skill-names.md).
 See the [full workflow](docs/task-delivery-workflow.md) and [Shape guide](docs/feature-blueprint.md).
+
+For every software feature, Build and Verify test both directions, check
+unaffected neighbors and prove the tests detect a real fault. They use project
+tools or the optional [feature checker](skills/verify-delivery/references/test-evidence.md)
+with Python 3.11+. Your agent runs the checks during the task. No CI job is installed.
 
 For example, ask `$verify-delivery` to check an existing deliverable, fix scoped
 issues and recheck it; ask `$deliver-work` to prepare its actual recipient handoff.

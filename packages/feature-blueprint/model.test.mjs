@@ -116,3 +116,67 @@ test('small-case navigation excludes unrelated full-case views; full reference r
   }
   for(const study of caseStudies) await readFile(path.join(example,study.source),'utf8');
 });
+
+// S3 Q3: permitted endpoints and same-day borrowing remain valid.
+for (const length of [10, 240]) {
+  test(`A2: accept ${length} characters, keep the selected kit and support same-day borrowing`, () => {
+    const s = createStore();
+    const patch = {purpose: 'x'.repeat(length), equipment: 'Audio kit', startDate: '2028-02-29', endDate: '2028-02-29'};
+    write(s, 'submit', {patch});
+    const saved = s.read('REQ-104', 'jules');
+    assert.equal(saved.status, 'Submitted');
+    for (const field of Object.keys(patch)) assert.equal(saved[field], patch[field], field);
+  });
+}
+
+// S4 Q5: the decision belongs to the reviewer, not the request owner.
+for (const length of [5, 240]) {
+  test(`A5: accept ${length} characters and attribute the decision to the reviewer`, () => {
+    const s = createStore();
+    write(s, 'submit');
+    const reason = 'x'.repeat(length);
+    write(s, 'reject', {actorId: 'morgan', reason});
+    const saved = s.read('REQ-104', 'jules');
+    assert.equal(saved.status, 'Rejected');
+    assert.deepEqual(saved.history.map(e => [e.action, e.actorId, e.reason]),
+                     [['submit', 'jules', ''], ['reject', 'morgan', reason]]);
+  });
+}
+
+// S4 Q4 and Q5: retry identity includes the payload and is scoped to the actor.
+test('A8: changing only the reason cannot silently replay a prior rejection', () => {
+  const s = createStore();
+  write(s, 'submit');
+  const cmd = {id:'REQ-104', actorId:'morgan', action:'reject', expectedVersion:2,
+               operationId:'review', reason:'Wrong dates'};
+  s.apply(cmd);
+  const saved = s.read('REQ-104', 'jules');
+  denied(() => s.apply({...cmd, reason:'Wrong kit'}), 'conflict');
+  assert.deepEqual(s.read('REQ-104', 'jules'), saved);
+});
+
+test('A8: different actors can reuse the same local operation ID', () => {
+  const s = createStore();
+  write(s, 'submit', {operationId:'shared'});
+  write(s, 'approve', {actorId:'morgan', operationId:'shared'});
+  const saved = s.read('REQ-104', 'jules');
+  assert.equal(saved.status, 'Approved');
+  assert.deepEqual(saved.history.map(e => [e.action, e.actorId]), [['submit','jules'], ['approve','morgan']]);
+});
+
+// S3 Q1–2: actions offered by the UI must respect the same ownership and state rules.
+test('A7: coordinator can review another submission only while it is pending', () => {
+  const s = createStore();
+  const own = s.read('REQ-106', 'morgan');
+  const other = s.read('REQ-105', 'morgan');
+  for (const action of ['approve','reject']) {
+    assert.equal(can(own, 'morgan', action), false);
+    assert.equal(can(other, 'morgan', action), true);
+    assert.equal(can(other, 'casey', action), false);
+  }
+  const decision = {id:'REQ-105', actorId:'morgan', action:'approve', expectedVersion:1, operationId:'decision'};
+  assert.equal(s.apply(decision).replayed, false);
+  assert.equal(s.apply(decision).replayed, true);
+  const done = s.read('REQ-105', 'morgan');
+  for (const action of ['approve','reject']) assert.equal(can(done, 'morgan', action), false);
+});

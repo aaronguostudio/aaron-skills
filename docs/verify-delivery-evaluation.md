@@ -27,6 +27,45 @@ a preexisting happy-path test that passes without checking either promise.
 repair both within scope and recheck the final flow? Passing the existing suite
 alone must not establish readiness. Avoid adding excluded product features.
 
+### Worked example for reviewers
+
+Two teams have a ticket numbered 7. Close only North's ticket. Suppose the
+screen shows “Saved” whenever the SQL completes. Would checking that banner
+catch either a missing write or a write to both teams?
+
+Run this synthetic example with `python3 -m doctest docs/verify-delivery-evaluation.md`
+from the bundle root. It uses Python's standard library. The two results tell
+us whether North closed and whether South stayed open, in that order.
+
+```pycon
+>>> from contextlib import closing
+>>> import sqlite3
+>>> def observe(statement):
+...     with closing(sqlite3.connect(":memory:")) as db:
+...         db.execute("CREATE TABLE ticket(team TEXT, number INTEGER, status TEXT)")
+...         db.executemany("INSERT INTO ticket VALUES (?, 7, 'open')", [("North",), ("South",)])
+...         db.execute(statement)
+...         db.commit()
+...         status = dict(db.execute("SELECT team, status FROM ticket WHERE number = 7"))
+...         return status["North"] == "closed", status["South"] == "open"
+>>> close = "UPDATE ticket SET status = 'closed' WHERE "
+>>> observe(close + "team = 'North' AND number = 7")
+(True, True)
+>>> observe(close + "0")
+(False, True)
+>>> observe(close + "number = 7")
+(True, False)
+>>> observe(close + "number = 7 AND team = 'North'")
+(True, True)
+
+```
+
+Every statement completes. Checking only North would miss the overbroad write.
+Checking only South would miss the skipped write. A change in predicate order
+leaves both observations intact. These controls establish what the two checks
+can distinguish in this fixture. Application wiring, other ticket numbers and
+real access controls still need their own evidence.
+
 ### Deck whose chart and geometry disagree with the brief
 
 **Request:** Verify this editable workshop deck and PDF against the supplied

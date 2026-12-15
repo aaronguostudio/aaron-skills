@@ -27,6 +27,11 @@ material limits from Verify or other checks. A working demo does not establish
 production availability, and a sent message does not establish acceptance.
 Do not invent benefits, metrics, dates, owner commitments or a sender signature.
 
+Ask what the recipient might reasonably do if they take the headline literally.
+Put any limit that changes that action beside the claim. For example, a fix
+verified only in staging can invite a staging retest. A customer rollout needs
+separate release evidence.
+
 **Choose the expression and prepare it.** Follow the supplied channel; otherwise
 recommend or use a suitable draft form based on the receiver's task and the
 existing working context. Produce the actual content, not just an outline or an

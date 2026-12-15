@@ -1,0 +1,82 @@
+{
+  "risk": "high",
+  "command": [
+    "node",
+    "probe.mjs"
+  ],
+  "files": [
+    "model.mjs",
+    "probe.mjs"
+  ],
+  "cases": [
+    {
+      "id": "drafts",
+      "claim": "S3 Q1. Coordinators see submitted requests but not other owners’ drafts.",
+      "file": "model.mjs",
+      "before": "record.status !== 'Draft'",
+      "after": "record.status !== 'Rejected'",
+      "pass": "PASS drafts",
+      "fail": "FAIL drafts"
+    },
+    {
+      "id": "same-day",
+      "claim": "S3 Q3. A request may start and end on the same calendar day.",
+      "file": "model.mjs",
+      "before": "record.endDate < record.startDate",
+      "after": "record.endDate <= record.startDate",
+      "pass": "PASS same-day",
+      "fail": "FAIL same-day"
+    },
+    {
+      "id": "backwards",
+      "claim": "S3 Q3. Refuse a reversed date range without updating the draft.",
+      "file": "model.mjs",
+      "before": "record.endDate < record.startDate",
+      "after": "false",
+      "pass": "PASS backwards",
+      "fail": "FAIL backwards"
+    },
+    {
+      "id": "purpose",
+      "claim": "S3 Q3 and S4 Q6. A 241-character purpose is refused without changing the original.",
+      "file": "model.mjs",
+      "before": "record.purpose.length > 240",
+      "after": "record.purpose.length > 241",
+      "pass": "PASS purpose",
+      "fail": "FAIL purpose"
+    },
+    {
+      "id": "retry",
+      "claim": "S4 Q4. The same operation ID with a different patch must conflict.",
+      "file": "model.mjs",
+      "before": "expectedVersion, patch: normalizedPatch, reason",
+      "after": "expectedVersion, reason",
+      "pass": "PASS retry",
+      "fail": "FAIL retry"
+    },
+    {
+      "id": "history",
+      "claim": "S4 Q5. Revision clears the current rejection reason but preserves its history.",
+      "file": "model.mjs",
+      "before": "after.history = [...before.history,",
+      "after": "after.history = [",
+      "pass": "PASS history",
+      "fail": "FAIL history"
+    },
+    {
+      "id": "benign",
+      "claim": "S3 Q3. Reordering independent checks leaves the length rule unchanged.",
+      "file": "model.mjs",
+      "before": "record.purpose.length < 10 || record.purpose.length > 240",
+      "after": "record.purpose.length > 240 || record.purpose.length < 10",
+      "kind": "equivalent"
+    }
+  ],
+  "feature": {
+    "symmetry": [
+      "same-day",
+      "backwards"
+    ],
+    "isolation": "drafts"
+  }
+}

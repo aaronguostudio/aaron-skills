@@ -117,6 +117,13 @@ tests that only mirror the implementation or assert its preferred wording.
 Separate mocked dependencies from connected-system evidence. Record unavailable
 environments or unrun checks instead of treating them as passes.
 
+For example, ticket numbers repeat across teams. Closing North's ticket 7 must
+leave South's ticket 7 open. Seed both open and read both back from the store.
+An update filtered only by number closes both. The target assertion still
+passes, so check the untouched neighbor too. A no-op write should fail the
+target assertion. Use a disposable fixture for these controls. A refactor
+that preserves both outcomes should keep passing.
+
 ## Connect additions to existing registration and CI
 
 Inspect the mechanisms that make new modules reachable and checked. Depending

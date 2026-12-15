@@ -8,6 +8,14 @@ and release. It has no runtime, provider or framework dependency.
 
 ## Use
 
+For every software feature, run symmetry, isolation and mutation checks as part
+of delivery. Exercise opposite cases, protect a neighbor and prove a relevant
+error fails the check. State any missing evidence. Choose evidence in proportion to the consequence of a mistake.
+Keep the expected result independent. Reproduce a realistic failure, confirm
+the check rejects it, and keep a passing control. For consequential changes,
+preserve separate acceptance examples and flag any that remain unverified.
+The agent owns running, repairing and rechecking within the authorized scope.
+
 > Use $build-delivery to complete this work from the existing brief and designs.
 > Follow our existing engineering workflow and design system. Address the relevant
 > validation, testing and compatibility requirements, check the actual result in

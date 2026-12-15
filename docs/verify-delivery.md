@@ -7,6 +7,12 @@ instructions, not an installed automation engine or universal acceptance checker
 
 ## Use
 
+For software changes, follow the [test evidence guide](../skills/verify-delivery/references/test-evidence.md).
+It includes a portable Python helper for testing the tests. The agent can
+prepare focused fault cases, check for false passes and report exceptions.
+Use `--feature` for each software feature or run equivalent symmetry, isolation
+and mutation checks with the project tools. The helper is optional. It runs trusted probes locally and has no provider dependency.
+
 > Use $verify-delivery to check this deliverable against the brief and intended
 > use. Fix issues within scope, verify the final result and report the evidence,
 > unresolved findings and important untested boundaries.
