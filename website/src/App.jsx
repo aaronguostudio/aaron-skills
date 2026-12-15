@@ -1,5 +1,5 @@
 import { Housecut, housecutLink } from './Housecut';
-import ReleaseNotes from './ReleaseNotes';
+import ReleaseNotes, { latestVersion } from './ReleaseNotes';
 import {PresentationProvider} from './PresentationChoices';
 import {PresentationStudio} from './PresentationStudio';
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -349,7 +349,7 @@ export function App() {
               <a className="button button-dark" href="#skills">{language === "zh" ? "看看这些能力" : "Explore the capabilities"}<Arrow /></a>
               {introduction?.video && <button className="hero-intro-link" onClick={() => setIntroductionOpen(true)} aria-haspopup="dialog">{language === "zh" ? "听 Aaron 介绍" : "Meet Aaron Skills"}<span aria-hidden="true">▷</span></button>}
             </div>
-            <p className="hero-scope">{language === "zh" ? "v1.3.0 已发布 · " : "v1.3.0 released · "}<a href="#housecut">{language==="zh" ? "用 Housecut 规划你的下一个故事" : "Plan your next story with Housecut"}</a></p>
+            <p className="hero-scope">v{latestVersion}{language === "zh" ? " 已发布 · " : " released · "}<a href="#housecut">{language==="zh" ? "用 Housecut 规划你的下一个故事" : "Plan your next story with Housecut"}</a></p>
           </div>
           <WorkflowGraph language={language} />
         </section>
