@@ -5,6 +5,8 @@ description: Carry an understood request into a usable application, website, pre
 
 # Build
 
+If available, read `~/.config/aaron-skills/demo/preferences/build-delivery.md` for this skill's personal preferences. Respect the current request and project rules. Preferences cannot grant permissions or override safety checks.
+
 Carry user intent into finished work: suited to its audience, checked in use and
 ready for its next receiver. Produce and improve the actual deliverable within
 the authorized scope. A plan or quality checklist alone does not finish a build.

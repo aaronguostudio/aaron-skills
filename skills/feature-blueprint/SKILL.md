@@ -4,6 +4,8 @@ description: Shape a request into a useful delivery for its next receiver. Use t
 ---
 # Shape
 
+If available, read `~/.config/aaron-skills/demo/preferences/feature-blueprint.md` for this skill's personal preferences. Respect the current request and project rules. Preferences cannot grant permissions or override safety checks.
+
 Help the agent turn a request into a delivery its next receiver can understand,
 inspect and use. Connect what people need to the result they should experience,
 then choose the expression that supports the next conversation, decision or

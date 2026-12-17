@@ -5,7 +5,7 @@ import {existsSync,writeFileSync,unlinkSync,linkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {dirname,extname,join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {PROVIDERS,validateProfileName,readConfig,updateConfig,saveProfile,saveKey,externalPath,validateProfile,type VoiceProfile} from './voice-config';
+import {PROVIDERS,validateProfileName,validateEndpoint,readConfig,updateConfig,saveProfile,saveKey,externalPath,validateProfile,type VoiceProfile} from './voice-config';
 import {GOOGLE_MODEL,GOOGLE_VOICES,listElevenVoices,providerKey,speechProvider,type Voice} from './voice-providers';
 import {loadVoiceProfile,ffprobeMs} from './narration';
 import {options,checkLocalDirectory,checkQwen,setupQwen,qwenDirectory,qwenVoices,localPython} from './local-setup';
@@ -14,7 +14,7 @@ import {privateDirectory,privatePath} from '../capture/scripts/platform.mjs';
 
 const HELP=`Usage: aaron-demo voice options | setup | list | voices | use <name> | doctor | test | install-local
 
-options: inspect this machine without installing anything.
+options: show the saved narrator and first-use choices without contacting speech providers.
 setup: guided first-use setup (no JSON editing), or provide --provider, --name, --voice.
   Providers: elevenlabs, google (Gemini API), custom (OpenAI-compatible), kokoro (free Heart), qwen (optional local Aiden).
   setup --provider qwen installs dependencies and the verified model on first selection.
@@ -45,12 +45,34 @@ const clean=(value:string)=>value.replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 function printVoices(voices:Voice[],io:VoiceIO){voices.forEach((v,i)=>io.log(`${i+1}. ${clean(v.name)} — ${clean(v.id)}${v.description?` (${clean(v.description)})`:''}`));}
 const text=(o:Options,key:string,fallback='')=>typeof o[key]==='string'?o[key] as string:fallback;
 
+function showChoices(o:Options,io:VoiceIO) {
+  const config=readConfig();
+  const name=config.default_profile??'';
+  const saved=name && Object.hasOwn(config.profiles,name) ? config.profiles[name] : undefined;
+  if(saved)io.log(`Saved default: ${clean(name)} (${clean(saved.provider??'unknown')}). Use voice list or voice use <name> to switch.`);
+  else io.log('Choose a narrator for your first voiced video with aaron-demo voice setup.');
+  try { io.log(options(text(o,'local-dir',qwenDirectory()))); }
+  catch { io.log('Local environment check unavailable. Run aaron-demo doctor.'); }
+  io.log([
+    '1. My ElevenLabs account (cloud, may use credits)',
+    '2. My Google Gemini API account (cloud, may use credits)',
+    '3. My open-source or company speech server (OpenAI-compatible)',
+    '4. Free local Kokoro (Heart, recommended for US English)',
+    '5. Import existing audio',
+    '6. Continue without narration',
+    '7. Install or reuse local Qwen3-TTS (Aiden, supported machines only)',
+  ].join('\n'));
+  return saved ? name : undefined;
+}
+
 async function setup(o:Options,io:VoiceIO):Promise<void>{
   let provider=text(o,'provider');
   if(!provider){if(!io.interactive)throw Error('Run voice setup in a terminal or supply --provider elevenlabs|google|custom|kokoro|qwen. No ElevenLabs account is required.');
-    try { io.log(options()); } catch { io.log('Local environment check unavailable. Run aaron-demo doctor.'); }
-    io.log('How would you like to add narration?\n1. My ElevenLabs account\n2. My Google Gemini API account\n3. My company speech endpoint\n4. Free local Kokoro (Heart, default)\n5. Import existing audio\n6. Continue without narration\n7. Install or reuse local Qwen3-TTS (Aiden)');
-    const choice=(await io.ask('Choose 1–7 [4]: '))||'4';if(choice==='5'){io.log('Ask Film to prepare your existing clips for --audio; no account or voice profile is needed. See aaron-demo docs narration.');return;}if(choice==='6'){io.log('Continue with render without --narrate. Your script can still be drafted.');return;}
+    const saved=showChoices(o,io);
+    const answer=await io.ask(saved?'Choose 1–7 to add a voice or press Enter to keep the saved default: ':'Choose 1–7 [4]: ');
+    if(!answer && saved){io.log('Kept the saved narrator. No speech was generated.');return;}
+    const choice=answer||'4';
+    if(choice==='5'){io.log('Ask Film to prepare your existing clips for --audio; no account or voice profile is needed. See aaron-demo docs narration.');return;}if(choice==='6'){io.log('Continue with render without --narrate. Your script can still be drafted.');return;}
     provider=choice==='7'?'qwen':/^[1-4]$/.test(choice)?PROVIDERS[Number(choice)-1]:'';
   }
   if(!PROVIDERS.includes(provider as any))throw Error('Choose elevenlabs, google, custom, kokoro or qwen');
@@ -80,15 +102,30 @@ async function setup(o:Options,io:VoiceIO):Promise<void>{
       p=localProfile(directory,language,voice);
     }
   }else{
+    let noKey=!!o['no-key'];
     if(provider==='custom'){
       p.endpoint=text(o,'endpoint')||(io.interactive?await io.ask('Full OpenAI-compatible speech URL (for example https://speech.example/v1/audio/speech): '):'');
-      p.model_id=p.model_id||(io.interactive?await io.ask('Model name supplied by your company: '):'');
+      validateEndpoint(p.endpoint);
+      p.model_id=p.model_id||(io.interactive?await io.ask('Model name on the speech server: '):'');
+      if(io.interactive&&!noKey&&!o['key-env']){
+        const answer=(await io.ask('Does this server require an API key? [y/n]: ')).trim().toLowerCase();
+        if(!['yes','y','no','n'].includes(answer))throw Error('Choose yes or no before connecting a speech server.');
+        noKey=answer.startsWith('n');
+      }
     }
     const variable=text(o,'key-env',provider==='elevenlabs'?'ELEVENLABS_API_KEY':provider==='google'?'GEMINI_API_KEY':'AARON_DEMO_TTS_API_KEY');
-    if(!o['no-key']){
+    if(provider==='custom' && io.interactive && !noKey && !o['key-env']){
+      const reuse=process.env[variable]?.trim() &&
+        /^(yes|y)$/i.test((await io.ask(`Use the configured ${variable} for this server? [y/N]: `)).trim());
+      if(reuse)p.api_key_env=variable;
+      else {
+        enteredKey=await io.ask('API key for this speech server (hidden, saved privately): ',true);
+        if(!enteredKey.trim())throw Error('No key entered. No profile was saved.');
+      }
+    }else if(!noKey){
       p.api_key_env=variable;
       if(!process.env[variable]?.trim()&&io.interactive){
-        io.log(provider==='elevenlabs'?'Get your API key at https://elevenlabs.io/app/settings/api-keys. Your plan must permit this voice through the API.':provider==='google'?'Get a Gemini API key at https://aistudio.google.com/apikey. Model access, billing and quotas depend on your account.':'Use the key issued for this company speech endpoint.');
+        io.log(provider==='elevenlabs'?'Get your API key at https://elevenlabs.io/app/settings/api-keys. Your plan must permit this voice through the API.':provider==='google'?'Get a Gemini API key at https://aistudio.google.com/apikey. Model access, billing and quotas depend on your account.':'Use only the key issued for this speech server.');
         enteredKey=await io.ask(`API key (hidden; saved privately on this machine; blank configures ${variable} for later): `,true);
       }
     }else if(provider!=='custom')throw Error('--no-key is only for a company/local endpoint that needs no authentication');
@@ -104,8 +141,8 @@ async function setup(o:Options,io:VoiceIO):Promise<void>{
     if(io.interactive){const selected=await io.ask(voices.length?'Choose a voice by number, exact name or ID: ':'Voice ID (or leave blank and choose another route with voice setup): ');p.voice_id=voices[Number(selected)-1]?.id||voices.find(v=>v.name===selected||v.id===selected)?.id||selected;}
   }else if(provider!=='qwen'&&!text(o,'voice')&&io.interactive){
     const voices=provider==='google'?GOOGLE_VOICES:provider==='kokoro'?localVoices(p).filter(id=>p.language==='en-gb'?/^[b][fm]_/.test(id):/^[a][fm]_/.test(id)).map(id=>({id,name:id})):[];
-    printVoices(voices,io);const selected=await io.ask(provider==='custom'?'Company voice ID/name: ':`Choose a voice by number/name [${p.voice_id||'Kore'}]: `);
-    p.voice_id=voices[Number(selected)-1]?.id||selected||p.voice_id||'Kore';
+    printVoices(voices,io);const selected=await io.ask(provider==='custom'?'Speech server voice ID/name: ':`Choose a voice by number/name [${p.voice_id||'Kore'}]: `);
+    p.voice_id=voices[Number(selected)-1]?.id||selected||p.voice_id||(provider==='google'?'Kore':'');
   }
   if(!p.voice_id&&provider==='google')p.voice_id='Kore';
   validateProfile(p);
@@ -121,7 +158,7 @@ export async function voiceMain(args:string[],io:VoiceIO):Promise<number>{
     const {action,options:o,positionals}=parseVoiceArgs(args);
     if(o.profiles){externalPath(text(o,'profiles'));process.env.AARON_DEMO_VOICE_PROFILES=text(o,'profiles');}
     if(positionals.length&&(action!=='use'||positionals.length!==1))throw Error('Unexpected voice arguments');
-    if(action==='options')io.log(options(text(o,'local-dir',qwenDirectory())));
+    if(action==='options')showChoices(o,io);
     else if(action==='setup')await setup(o,io);
     else if(action==='list'){
       const config=readConfig();for(const [name,p] of Object.entries(config.profiles))io.log(`${name===config.default_profile?'*':' '} ${clean(name)}: ${clean(p.provider??'unknown')} / ${clean(p.voice_id)}`);

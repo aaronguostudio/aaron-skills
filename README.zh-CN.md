@@ -36,6 +36,9 @@ Film 新建的美式英语[免费配音](docs/narration.md)默认使用 Kokoro H
 `aaron-demo voice options` 可以检查电脑环境。Apple 芯片 Mac 和 Windows x64
 还可以选择千问 Aiden，选中后自动下载安装。已有的配音选择会保留。
 
+首次配音时可选本地声音、已有的 ElevenLabs 等账号，或兼容的自建语音服务。
+后续沿用保存的配置。[个人偏好](docs/updates.md#personal-preferences)单独保存在用户目录里，升级时会保留。
+
 每次开发或验证软件功能时，Build 和 Verify 都会检查正反场景、确认相邻对象未受影响，并验证测试能发现预设错误。
 Agent 在任务中使用项目已有工具，或使用需要 Python 3.11 及以上版本的[验证脚本](skills/verify-delivery/references/test-evidence.md)。安装技能不会新增 CI 任务。
 

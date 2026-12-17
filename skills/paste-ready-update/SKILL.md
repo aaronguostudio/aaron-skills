@@ -4,6 +4,8 @@ description: Prepare a customer or teammate update, release note, handoff, or ho
 ---
 # Share
 
+If available, read `~/.config/aaron-skills/demo/preferences/paste-ready-update.md` for this skill's personal preferences. Respect the current request and project rules. Preferences cannot grant permissions or override safety checks.
+
 Invocation ID: `paste-ready-update`. The runtime and command names remain unchanged.
 
 At the start of a new task, run `aaron-demo update --background` if the CLI is available. This starts the configured version check without waiting; continue the task. Relay any update notice once, and use `aaron-demo update` for the change summary. Larger changes need the user's choice; never add `--yes` on their behalf. Updates do not authorize publishing or provider spending.

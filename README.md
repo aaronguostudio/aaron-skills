@@ -40,6 +40,11 @@ with Kokoro Heart. Run `aaron-demo voice options` to check this computer.
 Choose Qwen Aiden for an optional larger local model on Apple silicon or Windows
 x64. Film downloads it on selection. Existing narrator choices stay in place.
 
+On your first narrated video, choose a local voice, an existing account such
+as ElevenLabs, or your own compatible speech server. Later videos reuse the
+saved profile. Keep [personal preferences](docs/updates.md#personal-preferences)
+outside the installation so updates preserve them.
+
 For every software feature, Build and Verify test both directions, check
 unaffected neighbors and prove the tests detect a real fault. They use project
 tools or the optional [feature checker](skills/verify-delivery/references/test-evidence.md)

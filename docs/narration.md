@@ -16,8 +16,21 @@ has loopback contract acceptance. Local voice coverage varies by platform. See [
 
 ## First narration: no JSON editing
 
-Tell Film what you have: an ElevenLabs account, a Google API key, a company voice,
-no account, or existing audio. The agent uses `aaron-demo voice setup` to prepare
+Run `aaron-demo voice options` to check the saved narrator and see the choices
+without contacting a speech service. On the first narrated video, choose a local
+voice, your ElevenLabs or Gemini account, an OpenAI-compatible open-source or
+company server, imported clips, or silence. Film keeps your first saved voice.
+Returning users can press Enter in the setup menu to keep their default.
+An explicit per-video profile takes precedence without changing that default.
+
+For an existing speech server, choose option 3 and enter its speech URL, model
+and voice. Select no authentication for a keyless server. For an authenticated
+server, confirm whether to reuse the existing environment key or enter a
+dedicated secret at the hidden prompt. Only loopback addresses may use HTTP.
+Other servers require HTTPS and receive the script when you synthesize.
+For a server with a different protocol, import existing audio instead.
+
+The agent uses `aaron-demo voice setup` to prepare
 the configuration; it must not ask you to write JSON. Terminal users can run the
 same command as a guided wizard. It offers every route, including local, imported
 and silent output, before asking for a cloud key.

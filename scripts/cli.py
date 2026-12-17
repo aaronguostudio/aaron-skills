@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from platform_tools import bun_binary, venv_python, configure_console, npm_command
+from platform_tools import bun_binary, venv_python, configure_console, npm_command, private_path
 import managed_registration
 import updates
 from runtime_activity import runtime_activity
@@ -93,13 +93,44 @@ def doctor(config, check_links=True):
         print(f'Demo tools ready: {manifest["id"]} (source {manifest["sourceRevision"]}{state})')
     return bool(failures)
 
+def preferences(args):
+    """Locate optional host guidance without loading its contents into the CLI."""
+    skills = json.loads((ROOT / 'bundles/demo.json').read_text(encoding='utf-8'))['skills']
+    if args and (len(args) != 2 or args[0] != 'init' or args[1] not in skills):
+        raise ValueError('Usage: aaron-demo preferences [init <skill-id>]. Run without arguments to list IDs.')
+    base = Path.home() / '.config/aaron-skills/demo/preferences'
+    for directory in [base, *base.parents]:
+        if directory.is_symlink() or getattr(directory, 'is_junction', lambda: False)():
+            raise ValueError('Keep preferences outside linked folders.')
+        if (directory / '.git').exists():
+            raise ValueError('Keep preferences outside Git.')
+        if directory == Path.home():
+            break
+    for name in ([args[1]] if args else skills):
+        path = base / (name + '.md')
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f'Expected a regular preference file for {name}.')
+        if args and not path.exists():
+            if not base.exists():
+                base.mkdir(mode=0o700, parents=True, exist_ok=True)
+                private_path(base, directory=True)
+            with path.open('x', encoding='utf-8') as note:
+                private_path(path)
+                note.write(f'# {name} preferences\n\nKeep secrets and credentials out of this file.\n')
+        status = 'saved' if path.is_file() else 'unset'
+        print(f'{name} ({status})  {path}')
+    return 0
+
+
 def main():
     configure_console()
     os.umask(0o077)
     args = sys.argv[1:]
     if not args or args[0] in ('--help', '-h'):
-        print('Usage: aaron-demo version [--json] | update [check|policy compatible|notify|off|snooze] [--yes] | rollback | studio connect|status|resolve|disconnect | doctor | voice options|setup|list|voices|test|doctor|install-local | smoke | uninstall | docs [topic] | capture <args> | inspect <run> | cover --list | cover --presentation <external.json> --out <cover.png> | render <run> [args] | revise <run> <patch.json> --out <new-run> | page <message.md> --out <page.html> | mark <args>')
+        print('Usage: aaron-demo version [--json] | update [check|policy compatible|notify|off|snooze] [--yes] | rollback | studio connect|status|resolve|disconnect | doctor | preferences [init <skill-id>] | voice options|setup|list|voices|test|doctor|install-local | smoke | uninstall | docs [topic] | capture <args> | inspect <run> | cover --list | cover --presentation <external.json> --out <cover.png> | render <run> [args] | revise <run> <patch.json> --out <new-run> | page <message.md> --out <page.html> | mark <args>')
         return 0
+    if args[0] == 'preferences':
+        return preferences(args[1:])
     if args[0] == 'docs':
         topic = args[1] if len(args) > 1 else 'first-demo'
         documents = {path.stem: path for path in (ROOT / 'docs').glob('*.md')}
