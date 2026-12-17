@@ -22,6 +22,51 @@ const mockFetch=(fn:(url:string,init:RequestInit)=>Response|Promise<Response>)=>
 const req={text:'A short sample.',voice:'Kore',model:GOOGLE_MODEL,outputFormat:'mp3_44100_192',settings:{speed:1.1}};
 
 describe('first narration setup',()=>{
+  test('Qwen discovery works without a download, credentials or a new profile',async()=>{
+    const c=context();
+    expect(await voiceMain(['voices','--provider','qwen'],c.io)).toBe(0);
+    expect(c.logs.join(' ')).toContain('Aiden');
+    expect(readdirSync(c.dir)).toEqual([]);
+  });
+  test('free options show the default and machine readiness without provisioning',async()=>{
+    const c=context();
+    expect(await voiceMain(['options'],c.io)).toBe(0);
+    expect(c.logs.join(' ')).toMatch(/Heart.*af_heart.*Qwen.*Aiden/);
+    expect(readdirSync(c.dir)).toEqual([]);
+  });
+  test('Qwen rejects unsupported voices before an install and leaves saved choices alone',async()=>{
+    const c=context();
+    await saveProfile('saved',profile());
+    const args=['setup','--provider','qwen','--local-dir',join(c.dir,'absent'),'--voice','af_heart'];
+    expect(await voiceMain(args,c.io)).toBe(2);
+    expect(c.logs.join(' ')).toContain('Choose Aiden or Ryan');
+    expect(existsSync(join(c.dir,'absent'))).toBe(false);
+    expect(loadVoiceProfile().voice_id).toBe('Kore');
+  });
+  test('local setup refuses an invalid profile name before invoking any installer',async()=>{
+    const c=context();
+    process.env.AARON_DEMO_PYTHON=join(c.dir,'absent');
+    for(const provider of ['kokoro','qwen']){
+      c.logs.length=0;
+      const folder=join(c.dir,provider);
+      expect(await voiceMain(['setup','--name','invalid name','--provider',provider,'--yes','--local-dir',folder],c.io)).toBe(2);
+      expect(c.logs.join(' ')).toContain('Profile names');
+      expect(existsSync(folder)).toBe(false);
+    }
+  });
+  test('a shared local directory cannot replace the other narrator installation',async()=>{
+    const c=context();
+    process.env.AARON_DEMO_PYTHON=join(c.dir,'absent');
+    const marker=join(c.dir,'ready.json');
+    for(const provider of ['kokoro','qwen']){
+      c.logs.length=0;
+      const original=JSON.stringify(provider==='qwen'?{voices_path:marker}:{model:'qwen3-tts-1.7b-mlx-v1'});
+      writeFileSync(marker,original);
+      expect(await voiceMain(['setup','--provider',provider,'--local-dir',c.dir,'--yes'],c.io)).toBe(2);
+      expect(c.logs.join(' ')).toContain('separate --local-dir');
+      expect(readFileSync(marker,'utf8')).toBe(original);
+    }
+  });
   test('local narration uses Heart for new US profiles and preserves British, explicit and saved choices',async()=>{
     const c=context();
     const ready=join(c.dir,'ready.json');

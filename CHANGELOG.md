@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 — 2026-12-17
+
+- Film starts new free US English narration with Kokoro Heart. Existing profiles,
+  British English defaults, imported clips and silent renders stay unchanged.
+- Check the machine with `aaron-demo voice options`. Choose Qwen Aiden to set up
+  a local English narrator on Apple silicon or Windows x64. Setup finds or
+  provisions Python, installs isolated dependencies and verifies the model files.
+  This optional download is separate from the review-required Demo update.
+
 ## 1.4.0 — 2026-12-14
 
 - Build and Verify now check opposite cases and unaffected neighbors on every

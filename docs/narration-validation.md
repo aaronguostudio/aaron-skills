@@ -1,5 +1,22 @@
 # Narration setup and provider validation
 
+## Film 1.5.0 local voices
+
+One synthetic English sample per voice and host exercised Kokoro Heart and
+Qwen Aiden on Apple silicon (MLX for Qwen) and native Windows 11 x64 (CPU).
+The Windows host found Python 3.11 alongside a newer default. A separate Mac
+test with no compatible Python on PATH provisioned a private Python 3.12.
+The Mac export also rendered a four-clip Qwen walkthrough offline. Review
+covered the spoken steps, held frames and media streams. This tests the
+integration and does not rank naturalness across scripts or hardware.
+
+Discovery and dry runs did not install models. Negative tests cover unsupported
+hosts, low space, corrupt files, invalid profiles and conflicting model folders.
+The release does not establish Qwen support for Intel Macs, Windows ARM,
+Linux, voice cloning or languages beyond US English.
+
+## Earlier evaluation
+
 Local implementation acceptance on 2026-10-21; this document does not establish a
 published release or live cloud account certification. Test material used only
 the public loopback installation fixture and synthetic narration.
@@ -35,7 +52,7 @@ reported separately in the tagged release.
 
 **Google and ElevenLabs real-account speech generation has not been verified.**
 
-## Limits
+## Limits of the earlier evaluation
 
 Local Kokoro acceptance covers English (en-us/en-gb configuration; real spoken
 sample uses en-us/af_sarah) on macOS arm64. Native Windows/Linux, other languages,

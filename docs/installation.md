@@ -104,7 +104,7 @@ misalign every highlight.
 
 Capture, silent rendering, imported audio and script `--dry-run` need no narration
 account. Run `aaron-demo voice setup` for guided account/voice selection, a company endpoint
-or optional free local Kokoro. No JSON editing is required; see [narration](narration.md).
+or optional free local Kokoro or Qwen. No JSON editing is required; see [narration](narration.md).
 
 ## Headless Ubuntu / CI
 

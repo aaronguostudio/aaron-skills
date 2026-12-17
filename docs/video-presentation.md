@@ -100,12 +100,11 @@ Choose the explanation's purpose and draft its script with
 - `--audio <external-manifest.json>`: import local clips and measure their duration;
   no provider credentials or network calls.
 - `--narrate`: use the selected narrator profile. Run `aaron-demo voice setup` to choose
-  ElevenLabs, Google, a company endpoint or free local Kokoro. Explicit
-  `--voice-provider elevenlabs|google|custom|kokoro` must match the selected profile.
+  ElevenLabs, Google, a company endpoint or free local Kokoro or Qwen. Explicit
+  `--voice-provider elevenlabs|google|custom|kokoro|qwen` must match the selected profile.
   Preview plans and validation do not call the provider.
-- `qwen`: reserved provider interface, not an installed/validated backend. Requesting
-  it fails explicitly before reading credentials or making a request. Audio generated
-  by an independently installed local TTS can already be used through `--audio`.
+- Use `aaron-demo voice options` before selecting an optional [local voice](narration.md).
+  Qwen requires a configured local profile. Rendering never starts a model download.
 
 Presentation-only changes reuse the capture. Re-rendering the same capture also
 reuses unchanged narration cache entries, keyed by provider, model, voice, output

@@ -263,7 +263,7 @@ export function parseArgs(argv: string[]): Args {
   return args;
 }
 
-const USAGE = "usage: aaron-demo render <passed-run> [--template minimal|professional|showcase] [--presentation <external.json>] [--callouts <external.json>] [--cover-preset <id>] [--layout <id>] [--cover] [--preview] [--narration-notice] [--audio <manifest.json> | --narrate | --voice-provider none|elevenlabs|google|custom|kokoro|import] [--script <script.json>] [--voice-profile <id>] [--speed <0.7-1.2>] [--brand <legacy-id>] [--out <file.mp4>] [--stills] [--dry-run]. First narration: aaron-demo voice setup";
+const USAGE = "usage: aaron-demo render <passed-run> [--template minimal|professional|showcase] [--presentation <external.json>] [--callouts <external.json>] [--cover-preset <id>] [--layout <id>] [--cover] [--preview] [--narration-notice] [--audio <manifest.json> | --narrate | --voice-provider none|elevenlabs|google|custom|kokoro|qwen|import] [--script <script.json>] [--voice-profile <id>] [--speed <0.7-1.2>] [--brand <legacy-id>] [--out <file.mp4>] [--stills] [--dry-run]. First narration: aaron-demo voice setup";
 
 export async function main(argv: string[]): Promise<number> {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) { console.log(USAGE); return 0; }
@@ -276,7 +276,6 @@ export async function main(argv: string[]): Promise<number> {
     if (!['none','import','configured','elevenlabs','google','custom','kokoro','qwen'].includes(provider)) throw new RenderRefusal('Unknown voice provider');
     const generated=!['none','import'].includes(provider);
     if(parsed.preview&&generated)throw new RenderRefusal('Preview never synthesizes narration; use none or --audio with existing clips');
-    if (provider === 'qwen') throw new RenderRefusal('Qwen TTS adapter is reserved, not implemented or validated. Use --audio with output from your local TTS. No provider call was made.');
     if ((provider === 'import') !== !!parsed.audio || (parsed.audio && parsed.narrate) || (!generated && (parsed.narrate || scriptArg || voiceProfile || speed !== undefined))) throw new RenderRefusal('Conflicting audio options: choose none, imported manifest, or configured narration');
     if (brandArg && (parsed.template || parsed.presentation || parsed.coverPreset || parsed.layoutPreset)) throw new RenderRefusal('Use the presentation brand configuration or legacy --brand, not both');
     outsideGit(run);

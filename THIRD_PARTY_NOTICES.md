@@ -45,3 +45,13 @@ Python dependencies. Kokoro model/voice assets use the upstream model terms
 from the upstream `model-files-v1.1` release and SHA-256 verified, not bundled
 with Aaron Skills. Keep upstream licenses and installed dependency notices.
 Google and company speech endpoints use the owner's account and service terms.
+
+### Optional Qwen narration
+
+Setup can download [Qwen3-TTS CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)
+or its [MLX 8-bit conversion](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit)
+(Apache 2.0). It installs [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)
+or [MLX Audio](https://github.com/Blaizzy/mlx-audio) and their dependencies
+separately. Local setup may also use [uv](https://github.com/astral-sh/uv)
+to provision a private Python interpreter. These downloads retain their own
+licenses. No model weights or interpreters are bundled.

@@ -93,8 +93,8 @@ describe('imported narration',()=>{
 });
 
 describe('provider seam',()=>{
-  test('Qwen is explicit unavailable, never a silent fallback or credential read',()=>{
-    let reads=0;expect(()=>speechProvider('qwen',()=>{reads++;return 'fixture';})).toThrow('not implemented');expect(reads).toBe(0);
+  test('Qwen without a local profile is refused, never a silent fallback or credential read',()=>{
+    let reads=0;expect(()=>speechProvider('qwen',()=>{reads++;return 'fixture';})).toThrow('voice setup --provider qwen');expect(reads).toBe(0);
     expect(()=>speechProvider('unknown',()=>{reads++;return 'fixture';})).toThrow('Unknown');expect(reads).toBe(0);
   });
   test('ElevenLabs request and cache work through the provider interface without a live call',async()=>{
@@ -116,8 +116,7 @@ describe('provider seam',()=>{
       expect(changed[0].file).not.toBe(first[0].file);
     }finally{globalThis.fetch=previous;}
   });
-  test('new CLI rejects conflicting voice modes and Qwen before any synthesis',async()=>{
-    expect(await main(['/unused','--voice-provider','qwen'])).toBe(3);
+  test('new CLI rejects conflicting voice modes before any synthesis',async()=>{
     expect(await main(['/unused','--voice-provider','none','--narrate'])).toBe(3);
     expect(await main(['/unused','--audio','/unused.json','--narrate'])).toBe(3);
     expect(await main(['--help'])).toBe(0);
@@ -129,6 +128,7 @@ describe('provider seam',()=>{
     for(const step of fixtureSteps)writeFileSync(join(run,step.shot!),'fixture');
     const before=readdirSync(run,{recursive:true});
     expect(await main([run,'--template','showcase','--cover','--narrate','--voice-profile','missing-fixture','--dry-run'])).toBe(0);
+    expect(await main([run,'--voice-provider','qwen','--dry-run'])).toBe(0);
     expect(readdirSync(run,{recursive:true})).toEqual(before);
   });
 });

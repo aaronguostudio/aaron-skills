@@ -25,6 +25,7 @@ def environment(config):
     env['PATH'] = os.pathsep.join(dict.fromkeys(directories + [env.get('PATH', '')]))
     env['PLAYWRIGHT_BROWSERS_PATH'] = config['playwrightBrowsers']
     env['PYTHONUTF8'] = '1'
+    env.setdefault('AARON_DEMO_PYTHON', config['tools']['python'])
     env['HYPERFRAMES_NO_TELEMETRY'] = '1'
     env['DO_NOT_TRACK'] = '1'
     return env
@@ -97,7 +98,7 @@ def main():
     os.umask(0o077)
     args = sys.argv[1:]
     if not args or args[0] in ('--help', '-h'):
-        print('Usage: aaron-demo version [--json] | update [check|policy compatible|notify|off|snooze] [--yes] | rollback | studio connect|status|resolve|disconnect | doctor | voice setup|list|voices|test|doctor|install-local | smoke | uninstall | docs [topic] | capture <args> | inspect <run> | cover --list | cover --presentation <external.json> --out <cover.png> | render <run> [args] | revise <run> <patch.json> --out <new-run> | page <message.md> --out <page.html> | mark <args>')
+        print('Usage: aaron-demo version [--json] | update [check|policy compatible|notify|off|snooze] [--yes] | rollback | studio connect|status|resolve|disconnect | doctor | voice options|setup|list|voices|test|doctor|install-local | smoke | uninstall | docs [topic] | capture <args> | inspect <run> | cover --list | cover --presentation <external.json> --out <cover.png> | render <run> [args] | revise <run> <patch.json> --out <new-run> | page <message.md> --out <page.html> | mark <args>')
         return 0
     if args[0] == 'docs':
         topic = args[1] if len(args) > 1 else 'first-demo'

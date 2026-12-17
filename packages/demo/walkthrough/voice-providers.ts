@@ -3,7 +3,8 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {elevenLabs,loadApiKey,type VoiceProfile} from './narration';
-import {savedKey,validateEndpoint} from './voice-config';
+import {qwenWav} from './local-setup';
+import {savedKey,validateEndpoint,validateProfile} from './voice-config';
 
 // Providers return encoded MP3. A future local backend normalizes its WAV/PCM here,
 // leaving capture, timeline and render code independent of its service or hardware.
@@ -16,7 +17,7 @@ export const GOOGLE_MODEL='gemini-3.8-flash-tts';
 export const GOOGLE_VOICES:Voice[]=[{id:'Kore',name:'Kore',description:'Firm'},{id:'Puck',name:'Puck',description:'Upbeat'},{id:'Charon',name:'Charon',description:'Informative'},{id:'Aoede',name:'Aoede',description:'Breezy'},{id:'Zephyr',name:'Zephyr',description:'Bright'},{id:'Sulafat',name:'Sulafat',description:'Warm'}];
 
 export function providerKey(p:VoiceProfile):string {
-  if(p.provider==='kokoro'||(p.provider==='custom'&&p.auth==='none'))return '';
+  if(p.provider==='qwen'||p.provider==='kokoro'||(p.provider==='custom'&&p.auth==='none'))return '';
   const variable=p.api_key_env||(p.provider==='elevenlabs'?'ELEVENLABS_API_KEY':p.provider==='google'?'GEMINI_API_KEY':'AARON_DEMO_TTS_API_KEY');
   const key=process.env[variable]?.trim()||savedKey(p.credential_id); if(key)return key;
   if(p.provider==='elevenlabs'&&!p.api_key_env&&!p.credential_id)return loadApiKey([]);
@@ -59,8 +60,12 @@ export async function listElevenVoices(key:string,search='',fetcher:typeof fetch
 }
 
 export function speechProvider(id:string, apiKey:()=>string, profile?:VoiceProfile, dependencies:{fetcher?:typeof fetch;normalize?:typeof normalizeMp3}={}):SpeechProvider {
-  if (id === 'qwen') throw Error('Qwen TTS adapter is reserved, not implemented or validated. Use imported audio from your local TTS for now. No fallback or provider call was made.');
   const fetcher=dependencies.fetcher??fetch,normalize=dependencies.normalize??normalizeMp3;
+  if(id==='qwen'){
+    if(profile?.provider!=='qwen')throw Error('Select a local profile with voice setup --provider qwen');
+    validateProfile(profile);
+    return {id,synthesizeMp3:async r=>normalize(qwenWav(profile,r.text),Number(r.settings.speed??1))};
+  }
   if(id==='google')return {id,synthesizeMp3:async r=>{
     const data=await json(await request('https://generativelanguage.googleapis.com/v1beta/interactions',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey()},body:JSON.stringify({model:r.model,store:false,input:[{type:'user_input',content:[{type:'text',text:r.text}]}],response_format:{type:'audio',mime_type:'audio/wav'},generation_config:{speech_config:[{voice:r.voice}]}})},fetcher));
     const audio=data.steps?.filter((s:any)=>s.type==='model_output').flatMap((s:any)=>s.content??[]).filter((c:any)=>c.type==='audio').at(-1);

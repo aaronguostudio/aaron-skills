@@ -1,3 +1,11 @@
+# Film local narration — v1.5.0
+
+See [local voice validation](narration-validation.md) for the real voice samples
+and host limits. The synthetic installation check on Apple silicon exercised
+a fresh export, doctor, capture, silent video, a narrated render, a local
+update and rollback. Model installation is opt-in and separate from the
+standard cross-platform CI checks. No cloud speech account was used.
+
 # Verify review evidence — v1.0.1
 
 This patch refines Verify's evidence records, comparable UI review, change

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "files": [
     ".claude-plugin/marketplace.json",
     ".claude-plugin/plugin.json",
@@ -284,6 +284,9 @@
     "packages/demo/walkthrough/import-audio.ts",
     "packages/demo/walkthrough/kokoro-local.ts",
     "packages/demo/walkthrough/kokoro-worker.py",
+    "packages/demo/walkthrough/local-voice.py",
+    "packages/demo/walkthrough/local-setup.ts",
+    "packages/demo/walkthrough/qwen-models.json",
     "packages/demo/walkthrough/layout.test.ts",
     "packages/demo/walkthrough/make-brand-sound.py",
     "packages/demo/walkthrough/make-fixture.ts",
@@ -327,6 +330,7 @@
     "scripts/smoke.mjs",
     "scripts/test_benchmark_privacy.py",
     "scripts/test_bundle.py",
+    "scripts/test_local_voice.py",
     "scripts/test_contract.py",
     "scripts/test_evaluate.py",
     "scripts/test_managed_registration.py",

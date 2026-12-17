@@ -129,6 +129,9 @@
     "packages/demo/walkthrough/voice-cli.ts",
     "packages/demo/walkthrough/kokoro-local.ts",
     "packages/demo/walkthrough/kokoro-worker.py",
+    "packages/demo/walkthrough/local-voice.py",
+    "packages/demo/walkthrough/local-setup.ts",
+    "packages/demo/walkthrough/qwen-models.json",
     "docs/narration-validation.md",
     "scripts/updates.py",
     "scripts/runtime_activity.py",
@@ -212,13 +215,13 @@
     "scripts/studio.py",
     "docs/demo-studio.md"
   ],
-  "version": "1.4.0",
+  "version": "1.5.0",
   "update": {
     "kind": "review",
     "compatibilityEpoch": "demo-1.2",
     "summary": [
-      "Build and Verify check opposite cases and unaffected neighbors for every software feature.",
-      "Prove that realistic faults fail the intended tests with project tools or the optional local Verify helper."
+      "New free US English narration starts with Kokoro Heart. Existing voices and silent renders stay unchanged.",
+      "Choose Qwen Aiden to install a verified local model on Apple silicon or Windows x64. Voice options checks compatibility without downloading it."
     ]
   }
 }

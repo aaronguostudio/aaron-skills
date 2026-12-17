@@ -1,7 +1,7 @@
 # Optional narration
 
 Narration can be generated with ElevenLabs, Google Gemini, a company speech endpoint
-or optional free local Kokoro. Existing audio and silent videos require no account. [Video presentation](video-presentation.md) controls templates,
+or free local Kokoro and Qwen voices. Existing audio and silent videos require no account. [Video presentation](video-presentation.md) controls templates,
 logos, independent covers and intro sound separately. No narration remains the default.
 
 For help writing the explanation, read [narrative styles](narrative-styles.md).
@@ -12,8 +12,7 @@ the host agent's writing and do not add renderer flags or choose a voice.
 
 **Validation boundary:** Google and ElevenLabs real-account speech generation
 has not been verified. Protocol tests use mocked responses. Company integration
-has loopback contract acceptance; local Kokoro has real English/macOS arm64
-acceptance. See [validation](narration-validation.md).
+has loopback contract acceptance. Local voice coverage varies by platform. See [validation](narration-validation.md).
 
 ## First narration: no JSON editing
 
@@ -98,16 +97,16 @@ voice instead. Existing recordings can always use the imported-audio route below
 
 This backend uses Kokoro ONNX on CPU with prebuilt voices. No cloud account or
 per-request fee is required. It is an optional download, not part of ordinary
-runtime installation. Supply Python 3.10–3.13; Python 3.14 is currently unsupported
-by the pinned dependency. Its virtual environment is isolated from the main Demo
+runtime installation. Setup selects Python 3.11 or 3.12 automatically. An explicit
+`--python` for Kokoro can also use 3.10 or 3.13. Its virtual environment is isolated from the main Demo
 runtime. The installer downloads approximately 143 MB of pinned model/voice data,
 verifies SHA-256 checksums and installs `kokoro-onnx==0.6.1` and `soundfile==0.13.1`
 plus their dependencies. No system packages or administrator access are requested.
 Keep the model and dependency licenses with that installation.
 
 ```sh
-aaron-demo voice install-local --python /path/to/python3.12 --yes
-aaron-demo voice setup --provider kokoro --name local-narrator --voice af_heart
+aaron-demo voice options
+aaron-demo voice setup --provider kokoro --name local-narrator --yes
 aaron-demo voice doctor --profile local-narrator
 aaron-demo voice test --profile local-narrator --text "Two orders share this reference. Check the delivery address before you choose one." --out /external/local-sample.mp3
 ```
@@ -123,11 +122,45 @@ without replacing a saved default. Silent rendering remains the default.
 install and setup. The wizard also offers optional installation. Unsupported
 Python versions produce a repair instruction before creating the environment.
 Synthesis uses local files and does not contact a cloud speech service. The
-initial acceptance scope is English (`en-us` or `en-gb`) on macOS arm64. No
-Chinese, Windows/Linux acceptance or voice-cloning quality is implied by the
-underlying model's wider capabilities. See
+supported voice languages here are English (`en-us` or `en-gb`). See
 [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx) and the
 [Kokoro model card](https://huggingface.co/hexgrad/Kokoro-82M).
+
+### Optional higher-quality local Qwen voice
+
+Ask Film to try Aiden, or run the following commands. The first checks the
+host and available space without installing anything. The second opts into
+the download. Replace the output path with a new absolute path outside Git.
+
+```sh
+aaron-demo voice options
+aaron-demo voice setup --provider qwen --name aiden
+aaron-demo voice doctor --profile aiden
+aaron-demo voice test --profile aiden --text "Which order should we use? Check the delivery address before you pick one." --out /external/aiden.mp3
+```
+
+| Host | Qwen3-TTS 1.7B CustomVoice | Model data | Free space for setup |
+| --- | --- | --- | --- |
+| Apple silicon Mac, native arm64 Python | MLX 8-bit | ~3.1 GB | 7 GiB |
+| Windows x64 | PyTorch CPU | ~4.5 GB | 12 GiB |
+
+CPU synthesis can be slow. Start with one short sample. Other hosts, including
+Intel Macs and Windows ARM, should use Kokoro or imported clips. These checks
+do not guarantee enough available memory for every workload. No Qwen account,
+API key, GPU driver or separate model download step is required.
+
+Both local installers look for a compatible Python and can use uv to install
+a private Python 3.12 when needed. Model data and dependencies live outside
+the Demo release in separate per-user folders under `~/.local/share/aaron-skills/voices`.
+Use an empty absolute `--local-dir` outside Git to change this. Use separate folders
+for each engine. Each machine needs its own setup. Setup checks pinned model
+files and reuses valid downloads. After an interruption retry the same command.
+To repair a saved profile, repeat setup with the same name and `--replace`.
+
+Aiden is the default Qwen speaker. Choose `--voice ryan` for a second US English
+option. Render with `--narrate --voice-profile aiden` to use your saved selection.
+Setup preserves a previous default unless you ask for `--default`. Local synthesis
+needs no cloud service and never switches to another provider on failure.
 
 ## Imported audio
 
@@ -196,8 +229,8 @@ prior narration caches; rendering one with narration may incur new usage.
 ## Provider interface
 
 `SpeechProvider.synthesizeMp3(SpeechRequest)` separates speech from capture and
-presentation. Every provider produces encoded MP3; Google WAV and local Kokoro WAV
-are normalized with FFmpeg. Google speed is applied once with pitch-preserving
+presentation. Every provider produces encoded MP3; Google and local voice WAV files
+are normalized with FFmpeg. Google and Qwen speed is applied once with pitch-preserving
 `atempo`; ElevenLabs, custom endpoints and Kokoro receive their own speed setting.
 Existing ElevenLabs profiles and their default 1.15 speed remain compatible. New
 Google/custom/local profiles start at 1.0; `--speed` overrides this within 0.7–1.2.
@@ -209,8 +242,7 @@ no other service, account or voice is selected automatically. Layout-only change
 reuse the same capture and audio. A derivative capture may need a separate cache.
 
 The custom adapter implements the protocol below; it does not adapt arbitrary
-vendor schemas. Qwen is not a native backend: use a compatible company/local
-endpoint or import independently generated audio. Voice IDs are provider-specific;
+vendor schemas. Voice IDs are provider-specific;
 a reference recording requires a backend with authorized voice replication support.
 
 Configuration updates use a short-lived private lock to preserve profiles and
