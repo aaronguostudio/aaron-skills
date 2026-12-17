@@ -13,6 +13,58 @@ import bundle
 from install import atomic_link, installation_lock, link_conflicts, registration_dirs, uninstall, verify_installed_smoke
 
 class BundleTests(unittest.TestCase):
+    def test_preference_files_are_private_per_skill_and_never_overwritten_or_bundled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            notes = home / '.config/aaron-skills/demo/preferences'
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp)
+            installed = home / 'installed'
+            bundle.build(installed)
+            (installed / 'installed.json').write_text(json.dumps({'tools': {'node': 'node'}}))
+            def invoke(*args):
+                return subprocess.run([sys.executable, str(installed / 'scripts/cli.py'), 'preferences', *args],
+                                      env=env, capture_output=True, text=True, encoding='utf-8')
+            listing = invoke()
+            self.assertEqual(listing.returncode, 0, listing.stderr)
+            self.assertFalse(notes.exists())
+            for skill in bundle.SKILLS:
+                self.assertIn(skill, listing.stdout)
+            self.assertNotEqual(invoke('init', '../outside').returncode, 0)
+            self.assertFalse(notes.exists())
+            self.assertEqual(invoke('init', 'demo-capture').returncode, 0)
+            pref = notes / 'demo-capture.md'
+            if os.name != 'nt':
+                self.assertEqual(pref.stat().st_mode & 0o777, 0o600)
+            pref.write_text('Private example wording', encoding='utf-8')
+            self.assertEqual(invoke('init', 'demo-capture').returncode, 0)
+            self.assertEqual(pref.read_text(), 'Private example wording')
+            self.assertFalse((notes / 'deliver-work.md').exists())
+            listing = invoke()
+            self.assertIn('demo-capture (saved)', listing.stdout)
+            self.assertIn('deliver-work (unset)', listing.stdout)
+            self.assertNotIn('Private example wording', listing.stdout)
+            exported = home / 'export'
+            bundle.build(exported)
+            self.assertFalse(any(p.name == pref.name for p in (exported / 'skills').rglob('*')))
+            for skill in bundle.SKILLS:
+                entry = (exported / 'skills' / skill / 'SKILL.md').read_text(encoding='utf-8')
+                self.assertIn(f'~/.config/aaron-skills/demo/preferences/{skill}.md', entry)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX symlink redirection')
+    def test_preferences_cannot_follow_a_redirected_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / '.config/aaron-skills/demo'
+            base.mkdir(parents=True)
+            (base / 'preferences').symlink_to(tmp, target_is_directory=True)
+            installed = Path(tmp) / 'installed'
+            bundle.build(installed)
+            (installed / 'installed.json').write_text(json.dumps({'tools': {'node': 'node'}}))
+            result = subprocess.run([sys.executable, str(installed / 'scripts/cli.py'),
+                                     'preferences', 'init', 'demo-capture'],
+                                    env=dict(os.environ, HOME=tmp), capture_output=True)
+            self.assertIn(b'linked', result.stderr)
+            self.assertFalse((Path(tmp) / 'demo-capture.md').exists())
+
     def test_host_registration_uses_native_directories_and_preserves_other_skills(self):
         home = Path('/example-home')
         self.assertEqual(registration_dirs('codex', home), [home / '.agents/skills'])

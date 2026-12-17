@@ -22,6 +22,68 @@ const mockFetch=(fn:(url:string,init:RequestInit)=>Response|Promise<Response>)=>
 const req={text:'A short sample.',voice:'Kore',model:GOOGLE_MODEL,outputFormat:'mp3_44100_192',settings:{speed:1.1}};
 
 describe('first narration setup',()=>{
+  test('first-use discovery includes existing accounts and open-source servers without side effects',async()=>{
+    const c=context();
+    expect(await voiceMain(['options','--local-dir',join(c.dir,'models')],c.io)).toBe(0);
+    const options=c.logs.join(' ');
+    for(const route of ['ElevenLabs','Gemini','open-source','Kokoro','Qwen','Import existing audio','without narration']){
+      expect(options).toContain(route);
+    }
+    expect(readdirSync(c.dir)).toEqual([]);
+  });
+  test('discovery shows the saved narrator and leaves profiles and credentials untouched',async()=>{
+    const c=context(['']);
+    await saveProfile('studio',profile('elevenlabs',{voice_id:'saved-narrator',model_id:'eleven_v4'}));
+    const file=process.env.AARON_DEMO_VOICE_PROFILES!;
+    const before=readFileSync(file);
+    expect(await voiceMain(['options'],c.io)).toBe(0);
+    expect(c.logs.join(' ')).toContain('studio (elevenlabs)');
+    expect(c.prompts).toHaveLength(0);
+    expect(readFileSync(file)).toEqual(before);
+    expect(existsSync(credentialPath())).toBe(false);
+  });
+  test('a self-hosted voice can opt out of authentication even with a company key present',async()=>{
+    const c=context(['3','offline','http://127.0.0.1:8880/v1/audio/speech','local-model','n','speaker']);
+    process.env.AARON_DEMO_TTS_API_KEY='unrelated';
+    expect(await voiceMain(['setup'],c.io)).toBe(0);
+    const p=loadVoiceProfile();
+    expect(p).toMatchObject({name:'offline',provider:'custom',auth:'none',voice_id:'speaker'});
+    expect(providerKey(p)).toBe('');
+    expect(existsSync(credentialPath())).toBe(false);
+  });
+  test('an authenticated speech server retains its own key without changing a saved default',async()=>{
+    const c=context(['3','hosted','https://speech.example/v1/audio/speech','hosted-model','y','secret-example','speaker']);
+    delete process.env.AARON_DEMO_TTS_API_KEY;
+    await saveProfile('existing',profile());
+    expect(await voiceMain(['setup'],c.io)).toBe(0);
+    expect(loadVoiceProfile().name).toBe('existing');
+    const selected=loadVoiceProfile('hosted');
+    expect(selected.voice_id).toBe('speaker');
+    expect(providerKey(selected)).toBe('secret-example');
+    expect(c.logs.join(' ')).not.toContain('secret-example');
+  });
+  test('an invalid endpoint is refused before any secret prompt',async()=>{
+    const c=context(['3','remote','http://remote.example/speech','model','y']);
+    delete process.env.AARON_DEMO_TTS_API_KEY;
+    expect(await voiceMain(['setup'],c.io)).toBe(2);
+    expect(c.prompts.some(([,secret])=>secret)).toBe(false);
+    expect(readdirSync(c.dir)).toEqual([]);
+  });
+  test('the wizard cannot reuse an unrelated environment key for a new server without a choice',async()=>{
+    const c=context(['3','self','https://speech.example/v1/audio/speech','model','y','n','dedicated-example','speaker']);
+    process.env.AARON_DEMO_TTS_API_KEY='unrelated';
+    expect(await voiceMain(['setup'],c.io)).toBe(0);
+    expect(providerKey(loadVoiceProfile())).toBe('dedicated-example');
+    expect(loadVoiceProfile().voice_id).toBe('speaker');
+    expect(c.logs.join(' ')).not.toContain('dedicated-example');
+  });
+  test('returning users can keep the default without another question',async()=>{
+    const c=context(['']);
+    await saveProfile('existing',profile());
+    expect(await voiceMain(['setup'],c.io)).toBe(0);
+    expect(c.prompts).toHaveLength(1);
+    expect(readConfig().default_profile).toBe('existing');
+  });
   test('Qwen discovery works without a download, credentials or a new profile',async()=>{
     const c=context();
     expect(await voiceMain(['voices','--provider','qwen'],c.io)).toBe(0);

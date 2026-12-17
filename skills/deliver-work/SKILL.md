@@ -5,6 +5,8 @@ description: Prepare stakeholder updates, requests, release notes and file hando
 
 # Deliver
 
+If available, read `~/.config/aaron-skills/demo/preferences/deliver-work.md` for this skill's personal preferences. Respect the current request and project rules. Preferences cannot grant permissions or override safety checks.
+
 Help the next receiver understand the result, access the work and take the right
 next action. Prepare the actual message, release notes or handoff within scope;
 a communication plan alone is not the delivery. Use the requested channel and

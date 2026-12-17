@@ -5,6 +5,8 @@ description: Check actual applications, websites, reports, presentations, docume
 
 # Verify
 
+If available, read `~/.config/aaron-skills/demo/preferences/verify-delivery.md` for this skill's personal preferences. Respect the current request and project rules. Preferences cannot grant permissions or override safety checks.
+
 Establish what the actual deliverable supports, what needs repair and what remains
 unverified for its intended next use. Inspect and exercise the work; a checklist
 or the builder's assurance is not evidence. Repair findings within the authorized

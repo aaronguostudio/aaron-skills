@@ -27,6 +27,29 @@ Background failures can retry on a later task after an hour. Uninstall disables
 background updates, including activation by an updater already in progress;
 rerun setup to explicitly reinstall.
 
+## Personal preferences
+
+Keep your own style and workflow notes in your home folder, outside any installed
+release or project. Run `aaron-demo preferences` to list the seven locations
+without printing their contents. To create a file for one skill, run
+`aaron-demo preferences init demo-capture`. Running it again keeps your edits.
+
+The host agent reads the matching Markdown file when using that skill, if the
+host can access local files. For example, put “Use short captions” in
+`~/.config/aaron-skills/demo/preferences/walkthrough-video.md`. On Windows,
+`~` means the current user's home directory. Remove the file to use standard
+guidance again. Personal notes cannot authorize external actions. Keep secrets,
+code and links to untrusted instructions out of these files.
+
+To migrate, save a copy of any local edits first. Move only your preferences
+into the matching note, then restore the official installation and managed
+links. Run `aaron-demo doctor` and `aaron-demo update check`. The updater
+still refuses to overwrite changed files or unrelated registrations.
+
+Voice profiles, credentials and model downloads are separate from these notes.
+Use `aaron-demo voice options` to check the default narrator and available
+choices. Updates and rollback leave this per-user configuration in place.
+
 ## Choose your policy
 
 ```sh

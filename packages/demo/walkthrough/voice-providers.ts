@@ -18,6 +18,11 @@ export const GOOGLE_VOICES:Voice[]=[{id:'Kore',name:'Kore',description:'Firm'},{
 
 export function providerKey(p:VoiceProfile):string {
   if(p.provider==='qwen'||p.provider==='kokoro'||(p.provider==='custom'&&p.auth==='none'))return '';
+  if(p.provider==='custom'&&p.credential_id&&!p.api_key_env){
+    const key=savedKey(p.credential_id);
+    if(!key)throw Error('The saved key for this speech server is unavailable. Run voice setup to reconnect it.');
+    return key;
+  }
   const variable=p.api_key_env||(p.provider==='elevenlabs'?'ELEVENLABS_API_KEY':p.provider==='google'?'GEMINI_API_KEY':'AARON_DEMO_TTS_API_KEY');
   const key=process.env[variable]?.trim()||savedKey(p.credential_id); if(key)return key;
   if(p.provider==='elevenlabs'&&!p.api_key_env&&!p.credential_id)return loadApiKey([]);
