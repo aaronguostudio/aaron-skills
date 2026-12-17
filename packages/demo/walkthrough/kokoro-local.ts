@@ -11,11 +11,11 @@ const assets=[
   {name:'kokoro-v1.0.int8.onnx',sha256:'ae315a79b623f244700e4afb9246c46a26066782e049ba174bf3ba433970ee9c'},
   {name:'voices-v1.0.bin',sha256:'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d'},
 ];
-export function localProfile(directory=localDirectory()):VoiceProfile{
+export function localProfile(directory=localDirectory(),language='en-us',voice?:string):VoiceProfile{
   const ready=join(directory,'ready.json');externalPath(ready);
   if(!existsSync(ready))throw Error('Kokoro is not installed. Run aaron-demo voice install-local (downloads about 143 MB of models plus Python packages).');
   const files=JSON.parse(readFileSync(ready,'utf8'));
-  return {provider:'kokoro',voice_id:'af_sarah',model_id:'kokoro-v1.0-int8',output_format:'mp3_44100_192',voice_settings:{speed:1},language:'en-us',python:files.python,model_path:files.model_path,voices_path:files.voices_path};
+  return {provider:'kokoro',voice_id:voice||(language==='en-gb'?'bf_emma':'af_heart'),model_id:'kokoro-v1.0-int8',output_format:'mp3_44100_192',voice_settings:{speed:1},language,python:files.python,model_path:files.model_path,voices_path:files.voices_path};
 }
 export function localVoices(profile:VoiceProfile):string[]{
   try{return JSON.parse(execFileSync(profile.python!,[join(import.meta.dir,'kokoro-worker.py')],{input:JSON.stringify({action:'voices',voices:profile.voices_path}),encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000}));}

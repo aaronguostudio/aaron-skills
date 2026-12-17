@@ -56,14 +56,16 @@ async function setup(o:Options,io:VoiceIO):Promise<void>{
   let enteredKey='';
   if(provider==='kokoro'){
     const directory=text(o,'local-dir',localDirectory());
-    try{p={...localProfile(directory),voice_id:p.voice_id||'af_sarah'};}catch(error){
+    const language=text(o,'language','en-us');
+    if(!['en-us','en-gb'].includes(language))throw Error('The bundled Kokoro route currently validates English only: en-us or en-gb');
+    const voice=text(o,'voice');
+    try{p=localProfile(directory,language,voice);}catch(error){
       if(!io.interactive)throw error;
       io.log('Kokoro needs Python 3.10–3.13, ~143 MB of model downloads and optional Python packages. Synthesis then runs locally without an account.');
       if((await io.ask('Install it in a separate environment now? [y/N]: ')).toLowerCase()!=='y')throw error;
-      const python=text(o,'python')||(await io.ask('Python 3.10–3.13 executable [python3]: '))||'python3';await installLocal(directory,python);p={...localProfile(directory),voice_id:p.voice_id||'af_sarah'};
+      const python=text(o,'python')||(await io.ask('Python 3.10–3.13 executable [python3]: '))||'python3';await installLocal(directory,python);
+      p=localProfile(directory,language,voice);
     }
-    p.language=text(o,'language','en-us');if(!['en-us','en-gb'].includes(p.language))throw Error('The bundled Kokoro route currently validates English only: en-us or en-gb');
-    if(!text(o,'voice'))p.voice_id=p.language==='en-gb'?'bf_emma':'af_sarah';
   }else{
     if(provider==='custom'){
       p.endpoint=text(o,'endpoint')||(io.interactive?await io.ask('Full OpenAI-compatible speech URL (for example https://speech.example/v1/audio/speech): '):'');

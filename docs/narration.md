@@ -107,10 +107,17 @@ Keep the model and dependency licenses with that installation.
 
 ```sh
 aaron-demo voice install-local --python /path/to/python3.12 --yes
-aaron-demo voice setup --provider kokoro --name local-narrator --voice af_sarah
+aaron-demo voice setup --provider kokoro --name local-narrator --voice af_heart
 aaron-demo voice doctor --profile local-narrator
-aaron-demo voice test --profile local-narrator --text "Welcome. Let us walk through this workflow." --out /external/local-sample.mp3
+aaron-demo voice test --profile local-narrator --text "Two orders share this reference. Check the delivery address before you choose one." --out /external/local-sample.mp3
 ```
+
+New Kokoro profiles start at 1.0× with `af_heart` for US English or `bf_emma`
+for `--language en-gb`. An explicit `--voice` wins. To compare with Sarah, create
+a separate profile with `--name local-sarah --voice af_sarah` and test the same
+passage from your script at normal playback speed. Use a different output path
+for each take. Pass `--voice-profile local-narrator` when rendering to use Heart
+without replacing a saved default. Silent rendering remains the default.
 
 `--local-dir /external/kokoro` selects a separate model installation for both
 install and setup. The wizard also offers optional installation. Unsupported

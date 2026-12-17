@@ -22,6 +22,26 @@ const mockFetch=(fn:(url:string,init:RequestInit)=>Response|Promise<Response>)=>
 const req={text:'A short sample.',voice:'Kore',model:GOOGLE_MODEL,outputFormat:'mp3_44100_192',settings:{speed:1.1}};
 
 describe('first narration setup',()=>{
+  test('local narration uses Heart for new US profiles and preserves British, explicit and saved choices',async()=>{
+    const c=context();
+    const ready=join(c.dir,'ready.json');
+    // Only setup runs here. No model or speech provider is needed to save a profile.
+    writeFileSync(ready,JSON.stringify({python:process.execPath,model_path:ready,voices_path:ready}));
+    const setup=(name:string,...args:string[])=>voiceMain(['setup','--provider','kokoro','--local-dir',c.dir,'--name',name,...args],c.io);
+    expect(await setup('existing','--voice','af_sarah')).toBe(0);
+    expect(await setup('us')).toBe(0);
+    expect(await setup('uk','--language','en-gb')).toBe(0);
+    expect(await setup('selected','--voice','am_michael')).toBe(0);
+    expect(readConfig()).toMatchObject({
+      default_profile:'existing',
+      profiles:{
+        existing:{voice_id:'af_sarah'},
+        us:{voice_id:'af_heart',language:'en-us',voice_settings:{speed:1}},
+        uk:{voice_id:'bf_emma',language:'en-gb'},
+        selected:{voice_id:'am_michael'},
+      },
+    });
+  });
   test('no account user sees free, imported and silent choices without a provider request',async()=>{
     const c=context(['6']);expect(await voiceMain(['setup'],c.io)).toBe(0);expect(c.logs.join('\n')).toContain('Free local Kokoro');expect(existsSync(process.env.AARON_DEMO_VOICE_PROFILES!)).toBe(false);
   });
