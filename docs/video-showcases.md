@@ -65,9 +65,9 @@ verified result tells us. Sound like a colleague, not a product announcement.”
 
 Film can draft the script. Review it against the actual step IDs, then keep it in
 the external workspace. Choose a permitted voice and provider explicitly before
-synthesis. `--script` requests ElevenLabs narration; `--audio` imports measured
+synthesis. `--script` uses the selected narrator; `--audio` imports measured
 local clips; `--voice-provider none` needs no voice account. A dry run does not
-call the provider. Qwen is a reserved interface, not a validated built-in backend.
+call the provider. For local voices, see [narration setup](narration.md).
 
 ```sh
 aaron-demo render <passed-run> --template professional \

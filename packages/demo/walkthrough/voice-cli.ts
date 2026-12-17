@@ -5,25 +5,28 @@ import {existsSync,writeFileSync,unlinkSync,linkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {dirname,extname,join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {PROVIDERS,readConfig,updateConfig,saveProfile,saveKey,externalPath,validateProfile,type VoiceProfile} from './voice-config';
+import {PROVIDERS,validateProfileName,readConfig,updateConfig,saveProfile,saveKey,externalPath,validateProfile,type VoiceProfile} from './voice-config';
 import {GOOGLE_MODEL,GOOGLE_VOICES,listElevenVoices,providerKey,speechProvider,type Voice} from './voice-providers';
 import {loadVoiceProfile,ffprobeMs} from './narration';
+import {options,checkLocalDirectory,checkQwen,setupQwen,qwenDirectory,qwenVoices,localPython} from './local-setup';
 import {installLocal,localDirectory,localProfile,localVoices} from './kokoro-local';
 import {privateDirectory,privatePath} from '../capture/scripts/platform.mjs';
 
-const HELP=`Usage: aaron-demo voice setup | list | voices | use <name> | doctor | test | install-local
+const HELP=`Usage: aaron-demo voice options | setup | list | voices | use <name> | doctor | test | install-local
 
+options: inspect this machine without installing anything.
 setup: guided first-use setup (no JSON editing), or provide --provider, --name, --voice.
-  Providers: elevenlabs, google (Gemini API), custom (OpenAI-compatible), kokoro (free local).
+  Providers: elevenlabs, google (Gemini API), custom (OpenAI-compatible), kokoro (free Heart), qwen (optional local Aiden).
+  setup --provider qwen installs dependencies and the verified model on first selection.
   --model ID --endpoint URL --key-env NAME --no-key --local-dir PATH --language en-us|en-gb
   --default chooses this profile for narration; --replace explicitly updates an existing name.
-voices: --provider elevenlabs|google|kokoro [--search TEXT] [--profile NAME]
+voices: --provider elevenlabs|google|kokoro|qwen [--search TEXT] [--profile NAME]
   Lists ElevenLabs account voices by name/ID; no speech is generated.
 test: --profile NAME --text "A short sample." --out /external/sample.mp3
   Explicitly generates a short sample using the selected account (may consume quota).
 install-local: --python /path/to/python3.12 [--local-dir PATH] --yes
   Optional isolated Kokoro install; downloads ~143 MB of checked models plus Python packages.
-  No API key, cloud synthesis or subscription. Local acceptance currently covers English on macOS arm64.
+  No API key, cloud synthesis or subscription. See voice options for local English support.
 All commands accept --profiles /external/voice-profiles.json; keys are never command-line flags.
 Silent rendering and --audio imports require no account. See aaron-demo docs narration.`;
 type Options=Record<string,string|boolean>;
@@ -44,26 +47,38 @@ const text=(o:Options,key:string,fallback='')=>typeof o[key]==='string'?o[key] a
 
 async function setup(o:Options,io:VoiceIO):Promise<void>{
   let provider=text(o,'provider');
-  if(!provider){if(!io.interactive)throw Error('Run voice setup in a terminal or supply --provider elevenlabs|google|custom|kokoro. No ElevenLabs account is required.');
-    io.log('How would you like to add narration?\n1. My ElevenLabs account\n2. My Google Gemini API account\n3. My company speech endpoint\n4. Free local Kokoro (English; optional download)\n5. Import existing audio\n6. Continue without narration');
-    const choice=await io.ask('Choose 1–6: ');if(choice==='5'){io.log('Ask Film to prepare your existing clips for --audio; no account or voice profile is needed. See aaron-demo docs narration.');return;}if(choice==='6'){io.log('Continue with render without --narrate. Your script can still be drafted.');return;}
-    provider=PROVIDERS[Number(choice)-1]??'';
+  if(!provider){if(!io.interactive)throw Error('Run voice setup in a terminal or supply --provider elevenlabs|google|custom|kokoro|qwen. No ElevenLabs account is required.');
+    try { io.log(options()); } catch { io.log('Local environment check unavailable. Run aaron-demo doctor.'); }
+    io.log('How would you like to add narration?\n1. My ElevenLabs account\n2. My Google Gemini API account\n3. My company speech endpoint\n4. Free local Kokoro (Heart, default)\n5. Import existing audio\n6. Continue without narration\n7. Install or reuse local Qwen3-TTS (Aiden)');
+    const choice=(await io.ask('Choose 1–7 [4]: '))||'4';if(choice==='5'){io.log('Ask Film to prepare your existing clips for --audio; no account or voice profile is needed. See aaron-demo docs narration.');return;}if(choice==='6'){io.log('Continue with render without --narrate. Your script can still be drafted.');return;}
+    provider=choice==='7'?'qwen':/^[1-4]$/.test(choice)?PROVIDERS[Number(choice)-1]:'';
   }
-  if(!PROVIDERS.includes(provider as any))throw Error('Choose elevenlabs, google, custom or kokoro');
+  if(!PROVIDERS.includes(provider as any))throw Error('Choose elevenlabs, google, custom, kokoro or qwen');
   let name=text(o,'name');if(!name)name=io.interactive?(await io.ask(`Profile name [my-${provider}]: `))||`my-${provider}`:`my-${provider}`;
+  validateProfileName(name);
   const config=readConfig();if(Object.hasOwn(config.profiles,name)&&!o.replace)throw Error(`Profile ${name} already exists; choose a new --name or explicitly use --replace`);
   let p:VoiceProfile={provider,voice_id:text(o,'voice'),model_id:text(o,'model',provider==='elevenlabs'?'eleven_multilingual_v2':provider==='google'?GOOGLE_MODEL:''),output_format:'mp3_44100_192',voice_settings:provider==='elevenlabs'?{stability:0.5,similarity_boost:0.75,use_speaker_boost:true}:{speed:1}};
   let enteredKey='';
-  if(provider==='kokoro'){
+  if(provider==='qwen'){
+    if(text(o,'language','en-us')!=='en-us')throw Error('Qwen currently supports en-us in Film');
+    const directory=text(o,'local-dir',qwenDirectory());
+    const voice=text(o,'voice','aiden').toLowerCase();
+    if(!qwenVoices.some(v=>v.id===voice))throw Error('Choose Aiden or Ryan for US English Qwen narration.');
+    checkLocalDirectory(directory,'qwen');
+    io.log(options(directory));
+    p=await setupQwen(directory,voice,text(o,'python'));
+  }else if(provider==='kokoro'){
     const directory=text(o,'local-dir',localDirectory());
-    try{p={...localProfile(directory),voice_id:p.voice_id||'af_sarah'};}catch(error){
-      if(!io.interactive)throw error;
-      io.log('Kokoro needs Python 3.10–3.13, ~143 MB of model downloads and optional Python packages. Synthesis then runs locally without an account.');
-      if((await io.ask('Install it in a separate environment now? [y/N]: ')).toLowerCase()!=='y')throw error;
-      const python=text(o,'python')||(await io.ask('Python 3.10–3.13 executable [python3]: '))||'python3';await installLocal(directory,python);p={...localProfile(directory),voice_id:p.voice_id||'af_sarah'};
+    checkLocalDirectory(directory,'kokoro');
+    const language=text(o,'language','en-us');
+    if(!['en-us','en-gb'].includes(language))throw Error('The bundled Kokoro route currently validates English only: en-us or en-gb');
+    const voice=text(o,'voice');
+    try{p=localProfile(directory,language,voice);}catch(error){
+      if(!io.interactive&&!o.yes)throw error;
+      if(!o.yes && (await io.ask('Install Kokoro (~143 MB plus isolated Python dependencies)? [y/N]: ')).toLowerCase()!=='y')throw error;
+      await installLocal(directory,text(o,'python')||await localPython(directory));
+      p=localProfile(directory,language,voice);
     }
-    p.language=text(o,'language','en-us');if(!['en-us','en-gb'].includes(p.language))throw Error('The bundled Kokoro route currently validates English only: en-us or en-gb');
-    if(!text(o,'voice'))p.voice_id=p.language==='en-gb'?'bf_emma':'af_sarah';
   }else{
     if(provider==='custom'){
       p.endpoint=text(o,'endpoint')||(io.interactive?await io.ask('Full OpenAI-compatible speech URL (for example https://speech.example/v1/audio/speech): '):'');
@@ -87,7 +102,7 @@ async function setup(o:Options,io:VoiceIO):Promise<void>{
     }
     printVoices(voices,io);
     if(io.interactive){const selected=await io.ask(voices.length?'Choose a voice by number, exact name or ID: ':'Voice ID (or leave blank and choose another route with voice setup): ');p.voice_id=voices[Number(selected)-1]?.id||voices.find(v=>v.name===selected||v.id===selected)?.id||selected;}
-  }else if(!text(o,'voice')&&io.interactive){
+  }else if(provider!=='qwen'&&!text(o,'voice')&&io.interactive){
     const voices=provider==='google'?GOOGLE_VOICES:provider==='kokoro'?localVoices(p).filter(id=>p.language==='en-gb'?/^[b][fm]_/.test(id):/^[a][fm]_/.test(id)).map(id=>({id,name:id})):[];
     printVoices(voices,io);const selected=await io.ask(provider==='custom'?'Company voice ID/name: ':`Choose a voice by number/name [${p.voice_id||'Kore'}]: `);
     p.voice_id=voices[Number(selected)-1]?.id||selected||p.voice_id||'Kore';
@@ -106,7 +121,8 @@ export async function voiceMain(args:string[],io:VoiceIO):Promise<number>{
     const {action,options:o,positionals}=parseVoiceArgs(args);
     if(o.profiles){externalPath(text(o,'profiles'));process.env.AARON_DEMO_VOICE_PROFILES=text(o,'profiles');}
     if(positionals.length&&(action!=='use'||positionals.length!==1))throw Error('Unexpected voice arguments');
-    if(action==='setup')await setup(o,io);
+    if(action==='options')io.log(options(text(o,'local-dir',qwenDirectory())));
+    else if(action==='setup')await setup(o,io);
     else if(action==='list'){
       const config=readConfig();for(const [name,p] of Object.entries(config.profiles))io.log(`${name===config.default_profile?'*':' '} ${clean(name)}: ${clean(p.provider??'unknown')} / ${clean(p.voice_id)}`);
       if(!Object.keys(config.profiles).length)io.log('No narrator configured. Run aaron-demo voice setup; choose an existing account, a company endpoint or free local Kokoro.');
@@ -114,7 +130,8 @@ export async function voiceMain(args:string[],io:VoiceIO):Promise<number>{
       const name=positionals[0];await updateConfig(config=>{if(!name||!Object.hasOwn(config.profiles,name))throw Error('Choose an existing profile from voice list');validateProfile(config.profiles[name]);config.default_profile=name;});io.log(`Default narrator: ${clean(name)}`);
     }else if(action==='voices'){
       const provider=text(o,'provider')||(text(o,'profile')?loadVoiceProfile(text(o,'profile')).provider:'');
-      if(provider==='google')printVoices(GOOGLE_VOICES,io);
+      if(provider==='qwen')printVoices(qwenVoices,io);
+      else if(provider==='google')printVoices(GOOGLE_VOICES,io);
       else if(provider==='elevenlabs'){
         const p=text(o,'profile')?loadVoiceProfile(text(o,'profile')):{provider:'elevenlabs',voice_id:'pending',model_id:'pending',output_format:'mp3',voice_settings:{}};
         if(p.provider!=='elevenlabs')throw Error('The selected profile belongs to another provider; its key was not read or sent');
@@ -124,15 +141,19 @@ export async function voiceMain(args:string[],io:VoiceIO):Promise<number>{
         if(p.provider!=='kokoro')throw Error('Choose a Kokoro profile for local voice discovery');
         printVoices(localVoices(p).map(id=>({id,name:id})),io);
       }
-      else throw Error('Choose --provider elevenlabs|google|kokoro. Company voice IDs are supplied by the endpoint owner.');
+      else throw Error('Choose --provider elevenlabs|google|kokoro|qwen. Company voice IDs are supplied by the endpoint owner.');
     }else if(action==='install-local'){
+      if(text(o,'provider','kokoro')!=='kokoro')throw Error('For Qwen use voice setup --provider qwen.');
       if(!o.yes&&(!io.interactive||(await io.ask('Download ~143 MB of models plus optional Python packages into a separate environment? [y/N]: ')).toLowerCase()!=='y'))throw Error('No download started. Use --yes when you choose to install local Kokoro.');
-      await installLocal(text(o,'local-dir',localDirectory()),text(o,'python',process.env.AARON_DEMO_PYTHON||'python3'));io.log('Kokoro installed. Run voice setup --provider kokoro to choose and save a narrator.');
+      const directory=text(o,'local-dir',localDirectory());
+      checkLocalDirectory(directory,'kokoro');
+      await installLocal(directory,text(o,'python')||await localPython(directory));io.log('Kokoro installed. Run voice setup --provider kokoro to choose and save a narrator.');
     }else if(action==='doctor'){
       const p=loadVoiceProfile(text(o,'profile')||undefined);validateProfile(p);
       if(p.provider==='kokoro'){execFileSync(p.python!,['-c','import kokoro_onnx, soundfile'],{stdio:'pipe',timeout:30000});if(!localVoices(p).includes(p.voice_id))throw Error('Configured local voice is unavailable');}
+      else if(p.provider==='qwen')checkQwen(p);
       else providerKey(p);
-      io.log(`PASS ${clean(p.name)}: ${p.provider} configuration${p.provider==='kokoro'?' and local dependencies':''}. No speech generated; cloud access/quota requires voice test.`);
+      io.log(`PASS ${clean(p.name)}: ${p.provider} configuration${['kokoro','qwen'].includes(p.provider!)?' and local dependencies':''}. No speech generated; cloud access/quota requires voice test.`);
     }else if(action==='test'){
       const out=text(o,'out'),line=text(o,'text');externalPath(out);
       if(extname(out).toLowerCase()!=='.mp3'||existsSync(out))throw Error('Choose a new external --out path ending in .mp3');

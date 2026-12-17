@@ -27,10 +27,14 @@
 一份聚焦的方案、可操作的界面示意、验收检查、讲解分镜，以及可复制的交接草稿。
 它们用于说明方法，不作为发布或 benchmark 证据。
 
-**v1.4.0 的标准安装包含七个 Skills**：Shape、Build、Verify、Capture、Film、Deliver、Share。
+**v1.5.0 的标准安装包含七个 Skills**：Shape、Build、Verify、Capture、Film、Deliver、Share。
 Shape / Build / Verify / Deliver 是无服务依赖的可移植指令；Capture / Film / Share
 沿用现有本地 Demo 工具链。[现有调用标识](docs/skill-names.md)保持不变。
 参见[完整工作方法](docs/task-delivery-workflow.md)和 [Shape 使用说明](docs/feature-blueprint.md)。
+
+Film 新建的美式英语[免费配音](docs/narration.md)默认使用 Kokoro Heart。运行
+`aaron-demo voice options` 可以检查电脑环境。Apple 芯片 Mac 和 Windows x64
+还可以选择千问 Aiden，选中后自动下载安装。已有的配音选择会保留。
 
 每次开发或验证软件功能时，Build 和 Verify 都会检查正反场景、确认相邻对象未受影响，并验证测试能发现预设错误。
 Agent 在任务中使用项目已有工具，或使用需要 Python 3.11 及以上版本的[验证脚本](skills/verify-delivery/references/test-evidence.md)。安装技能不会新增 CI 任务。

@@ -4,7 +4,7 @@ import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {privateDirectory, privatePath} from '../capture/scripts/platform.mjs';
 
-export const PROVIDERS = ['elevenlabs', 'google', 'custom', 'kokoro'] as const;
+export const PROVIDERS = ['elevenlabs', 'google', 'custom', 'kokoro', 'qwen'] as const;
 export type ProviderId = typeof PROVIDERS[number];
 export type VoiceProfile = {
   provider?: string; voice_id: string; model_id: string; output_format: string;
@@ -43,6 +43,15 @@ export function validateProfile(profile: VoiceProfile): void {
   if(Object.values(profile.voice_settings).some(v=>typeof v!=='boolean'&&(typeof v!=='number'||!Number.isFinite(v))))throw Error('Voice settings must contain finite numbers or booleans');
   if (profile.credential_id && !/^[a-zA-Z0-9-]+$/.test(profile.credential_id)) throw Error('Invalid credential reference');
   if (profile.provider === 'custom') validateEndpoint(profile.endpoint ?? '');
+  if (profile.provider === 'qwen') {
+    if (!['aiden','ryan'].includes(profile.voice_id) || profile.language !== 'en-us' ||
+        !/^qwen3-tts-1\.7b-(mlx|torch)-v1$/.test(profile.model_id)) {
+      throw Error('Choose Aiden or Ryan with voice setup --provider qwen');
+    }
+    for (const file of [profile.python, profile.model_path]) {
+      if (!file || !isAbsolute(file) || !existsSync(file)) throw Error('Missing Qwen files. Run voice setup --provider qwen');
+    }
+  }
   if (profile.provider === 'kokoro') {
     if(!['en-us','en-gb'].includes(profile.language??'en-us'))throw Error('The local Kokoro route currently validates English only: en-us or en-gb');
     if(!(profile.language==='en-gb'?/^b[fm]_/:/^a[fm]_/).test(profile.voice_id))throw Error('Choose a local English voice matching en-us (af_/am_) or en-gb (bf_/bm_)');
@@ -69,8 +78,11 @@ export async function privateJson(file: string, data: unknown): Promise<void> {
     await privatePath(pending); renameSync(pending, file);
   } finally {if (existsSync(pending)) unlinkSync(pending);}
 }
-export async function saveProfile(name: string, profile: VoiceProfile, options: {replace?: boolean; makeDefault?: boolean} = {}): Promise<void> {
+export function validateProfileName(name: string): void {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name) || ['constructor','prototype','__proto__'].includes(name)) throw Error('Profile names use 1–64 letters, numbers, hyphens or underscores; reserved object names are refused');
+}
+export async function saveProfile(name: string, profile: VoiceProfile, options: {replace?: boolean; makeDefault?: boolean} = {}): Promise<void> {
+  validateProfileName(name);
   validateProfile(profile);
   await updateConfig(config=>{
     if (Object.hasOwn(config.profiles, name) && !options.replace) throw Error(`Profile ${name} already exists; choose a new name or explicitly use --replace`);
@@ -79,7 +91,7 @@ export async function saveProfile(name: string, profile: VoiceProfile, options: 
   });
 }
 // Serialize the entire read/modify/write, including across separate CLI processes.
-async function locked<T>(file:string,action:()=>Promise<T>):Promise<T>{
+export async function locked<T>(file:string,action:()=>Promise<T>):Promise<T>{
   externalPath(file);if(!existsSync(dirname(file)))await privateDirectory(dirname(file));
   const lock=file+'.lock',token=`${process.pid}:${randomUUID()}`;externalPath(lock);
   const deadline=Date.now()+30000;

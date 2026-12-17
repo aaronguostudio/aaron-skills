@@ -29,11 +29,16 @@ a focused proposal, an interactive interface sketch, acceptance checks, a
 storyboard and a copyable handoff. These illustrate the methods; they are not
 release or benchmark evidence.
 
-**v1.4.0 installs all seven skills** through the standard setup below: Shape, Build,
+**v1.5.0 installs all seven skills** through the standard setup below: Shape, Build,
 Verify, Capture, Film, Deliver and Share. Shape / Build / Verify / Deliver are
 portable instructions with no service dependency; Capture / Film / Share use the
 existing local Demo toolchain. Keep the [existing invocation IDs](docs/skill-names.md).
 See the [full workflow](docs/task-delivery-workflow.md) and [Shape guide](docs/feature-blueprint.md).
+
+For [free narration](docs/narration.md), Film starts new US English profiles
+with Kokoro Heart. Run `aaron-demo voice options` to check this computer.
+Choose Qwen Aiden for an optional larger local model on Apple silicon or Windows
+x64. Film downloads it on selection. Existing narrator choices stay in place.
 
 For every software feature, Build and Verify test both directions, check
 unaffected neighbors and prove the tests detect a real fault. They use project

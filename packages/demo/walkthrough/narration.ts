@@ -35,7 +35,7 @@ export type Synthesize = (text: string, profile: VoiceProfile) => Promise<Uint8A
 export type ProbeMs = (path: string) => number;
 
 export function loadVoiceProfile(name?: string, path = profilePath()): VoiceProfile & { name: string } {
-  if (!existsSync(path)) throw new Error('No voice profiles yet. Run aaron-demo voice setup: choose ElevenLabs, Google, your company endpoint or free local Kokoro. Silent/imported rendering needs no profile.');
+  if (!existsSync(path)) throw new Error('No voice profiles yet. Run aaron-demo voice setup: choose ElevenLabs, Google, your company endpoint or free local Kokoro or Qwen. Silent/imported rendering needs no profile.');
   const config = readConfig(path);
   const id = name ?? config.default_profile;
   const profile = id ? config.profiles?.[id] : undefined;

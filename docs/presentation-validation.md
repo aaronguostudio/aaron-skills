@@ -67,7 +67,7 @@ voice were not used. The audible imported example was generated locally with a
 macOS system voice and explicitly marked AI-generated. It tests importing audio,
 not a system-TTS adapter, Qwen inference, or general voice quality.
 
-Qwen remains a reserved interface. New preset/provider behavior has not been accepted
+Qwen was reserved in this earlier test. See [local voice validation](narration-validation.md) for current coverage. New preset/provider behavior has not been accepted
 on native Windows/Linux or against a real ElevenLabs account in this change. The CI
 matrix is wired to run installed synthetic feature checks; remote CI has not run.
 Existing compatibility statements and the private-project case prohibition remain
