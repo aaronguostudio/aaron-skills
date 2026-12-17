@@ -1,3 +1,13 @@
+# Personal preferences and first narration — v1.6.0
+
+An isolated installation on Apple silicon kept a synthetic personal note and
+saved narrator byte for byte through a simulated automatic patch and rollback.
+Mac and Windows 11 tests covered first-use choices, retaining a saved narrator,
+keyless speech servers and isolation of a dedicated key from an environment key.
+The Windows run used Python 3.14.2 and Bun 1.4.3. The redirected-folder checks
+used a symlink on Mac and a junction on Windows. These checks used synthetic
+profiles and did not contact a paid speech provider.
+
 # Film local narration — v1.5.0
 
 See [local voice validation](narration-validation.md) for the real voice samples

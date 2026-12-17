@@ -215,13 +215,13 @@
     "scripts/studio.py",
     "docs/demo-studio.md"
   ],
-  "version": "1.5.0",
+  "version": "1.6.0",
   "update": {
     "kind": "review",
     "compatibilityEpoch": "demo-1.2",
     "summary": [
-      "New free US English narration starts with Kokoro Heart. Existing voices and silent renders stay unchanged.",
-      "Choose Qwen Aiden to install a verified local model on Apple silicon or Windows x64. Voice options checks compatibility without downloading it."
+      "Keep personal notes for each skill outside the installation. Run aaron-demo preferences to see where they belong.",
+      "Choose a narrator on your first voiced video. Film reuses saved voices and supports keyless or authenticated OpenAI-compatible speech servers."
     ]
   }
 }

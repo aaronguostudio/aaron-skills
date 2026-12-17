@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0 — 2026-12-17
+
+- Keep personal instructions for each of the seven skills in your home folder.
+  Run `aaron-demo preferences` to list the files. Repeating `preferences init`
+  preserves your edits. See [how to migrate local edits](docs/updates.md#personal-preferences).
+- Film offers local voices, existing cloud accounts, compatible speech servers,
+  imported audio and silence on first use. It reuses your saved narrator.
+- When connecting an OpenAI-compatible speech server in the setup wizard, choose
+  keyless access, a dedicated key or explicit reuse of an environment key.
+
 ## 1.5.0 — 2026-12-17
 
 - Film starts new free US English narration with Kokoro Heart. Existing profiles,
