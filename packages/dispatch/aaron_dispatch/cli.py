@@ -1,0 +1,489 @@
+"""Dispatch: hand a well-specified task to a coding agent, isolated in a git worktree.
+
+The supervising session writes a brief, runs it here (usually in the background), then reviews the
+result with `status` / `diff` before choosing `apply` or `clean`.
+Judge a running run by the last-activity line `status` prints, not by CPU (engines wait on remote
+models) or file size: it is stalled only when its last activity is more than about 10 minutes old.
+
+    aaron-dispatch run --engine NAME --repo PATH --brief FILE --why TEXT
+                       --kind code|review|research|draft
+                       # --engine and --kind are required: the orchestrator chooses each time
+                       [--name SLUG] [--with-dirty]
+                       [--test-needs loopback network host] [--network | --full-access] [--task ID]
+                       [--setup CMD] [--setup-timeout SECONDS]
+                       [--sparse DIR ...]   # only check out these directories (huge repos)
+    aaron-dispatch followup RUN --brief FILE [--timeout SECONDS] [--premise TEXT]  (required from the 3rd)
+    aaron-dispatch list
+    aaron-dispatch status RUN
+    aaron-dispatch diff RUN
+    aaron-dispatch apply RUN          # apply the reviewed change to the source checkout
+    aaron-dispatch clean RUN --verdict pass|rework|fail|unavailable --note TEXT
+                                      # remove the worktree and its branch, log the verdict
+    aaron-dispatch review [--since 7d|YYYY-MM-DD] [--print]
+                                      # periodic evidence: runs, verdicts, why, and the Claude and Codex
+                                      # sessions that coded or dispatched
+    aaron-dispatch retro --session ID [...]
+                                      # where one task's effort went (also installed as run-retro)
+
+Engines: claude (Claude Code) and codex (Codex CLI) are built in. Others are plugins: Python files in
+the directories AARON_DISPATCH_PLUGINS names (os.pathsep separated), otherwise in
+~/.config/aaron-skills/dispatch/plugins. The same command also answers to the name agent-dispatch.
+
+Exit codes for run and followup: 0 finished, 75 rate limited or unavailable, 124 engine timeout,
+1 setup or other failure. On 75, try another engine.
+Runs live in ~/.agent-dispatch (override with AARON_DISPATCH_HOME, or AGENT_DISPATCH_HOME).
+Engines run with AGENT_DISPATCH_RUN set; run and followup refuse inside one, so a dispatched engine
+never dispatches further. The contract is docs/dispatch-contract.md.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import adapters, retro, review
+from .adapters import codex, claude  # noqa: F401  (each registers its engine)
+from .brief import contract, scope_line
+from .metrics import log_verdict, refresh_metrics, settings_label
+from .rounds import classify, ran_with, run_process
+from .state import (DEFAULT_TIMEOUT, EXIT_RETRY, EXIT_TIMEOUT, GIT_ID, HOME, KINDS, RUNS, SPARSE_ABOVE_BYTES,
+                    VERDICTS, WORKTREES, git, json_lines, load_meta, now, orchestrator, orchestrator_session,
+                    run_dir, save_meta, slugify, stamp_delta, tracked_bytes)
+from .worktree import add_worktree, changed_files, copy_dirty_state, full_diff
+
+adapters.load_plugins()
+
+
+def run_setup(out: Path, meta: dict, timeout: int) -> bool:
+    worktree = Path(meta["worktree"])
+    started = time.monotonic()
+    log = out / "setup.log"
+    with log.open("w") as output:
+        code = run_process(meta["setup"], worktree, timeout, output, output, shell=True)
+        meta["setup_seconds"] = round(time.monotonic() - started, 3)
+        meta["setup_exit"] = EXIT_TIMEOUT if code is None else code
+        if code is None:
+            print(f"setup timed out after {timeout} seconds", file=output)
+        if code == 0:
+            try:
+                git(worktree, "add", "-A")
+                if git(worktree, "diff", "--cached", "--name-only"):
+                    git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "-m",
+                        "agent-dispatch baseline (setup)")
+                meta["base_sha"] = git(worktree, "rev-parse", "HEAD").strip()
+                save_meta(out, meta)
+                return True
+            except subprocess.CalledProcessError as exc:
+                print(f"setup baseline failed: {exc.stderr}", file=output)
+    meta.update(status="setup_failed", ended=now())
+    refresh_metrics(out, meta)
+    save_meta(out, meta)
+    print("status setup_failed\n" + log.read_text(errors="replace")[-1500:])
+    return False
+
+
+def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None = None,
+               clarification: bool = False) -> int:
+    started = now()
+    adapter = adapters.get(meta["engine"])
+    prefix = f"followup-{followup}." if followup else ""
+    final = out / f"{prefix}final.md"
+    events = out / f"{prefix}events.jsonl"
+    stderr_log = out / f"{prefix}stderr.log"
+    rnd = adapters.Round(meta=meta, followup=followup, prompt=out / (f"{prefix}md" if followup else "brief.md"),
+                         final=final, events=events, session=meta["session"] if followup else None,
+                         default_timeout=DEFAULT_TIMEOUT, timeout=timeout, record={}, notes=[])
+    adapter.begin(rnd)
+    early, rnd.record = rnd.record, {}
+    if timeout is None:
+        timeout = rnd.default_timeout
+    rnd.timeout = timeout
+    if not followup:
+        meta["timeout_seconds"] = timeout
+    try:
+        cmd, stdin_text = adapter.command(rnd)
+        with events.open("w") as stdout, stderr_log.open("w") as stderr:
+            code = run_process(cmd, Path(meta["worktree"]), timeout, stdout, stderr, stdin_text,
+                               base_env=adapter.env(rnd))
+    finally:
+        adapter.end(rnd)
+
+    stderr_text = stderr_log.read_text(errors="replace")
+    errors, session = adapter.finalize(rnd, code)
+    if meta.get("kind") == "review" and (changed := changed_files(Path(meta["worktree"]))):
+        errors = [*errors, f"a review must not change files; changed: {', '.join(changed)}"]
+    status, exit_code = classify(code, errors, stderr_text, adapter.outage_pattern)
+    ended = now()
+    settings = ran_with(meta, events)
+    if followup:
+        final.touch(exist_ok=True)  # Keep a report file even if the turn produced no text.
+        record = dict(n=followup, started=started, ended=ended,
+                      status=status, engine_exit=code, errors=errors, ran_with=settings)
+        record["timeout_seconds"] = timeout
+        record.update(early)
+        if clarification:
+            record["clarification"] = True
+        record.update(rnd.record)
+        meta.setdefault("followups", []).append(record)
+    else:
+        meta.update(engine_exit=code, ended=ended, ran_with=settings)
+        meta.update(early)
+        meta.update(rnd.record)
+        if errors:
+            meta["errors"] = errors
+    meta.update(status=status, session=session or meta.get("session"))
+    refresh_metrics(out, meta)
+    save_meta(out, meta)
+    print(f"status {status}\nran with {settings_label(settings)}", flush=True)
+    for note in rnd.notes:
+        print(note, flush=True)
+    report = final.read_text().strip() if final.exists() else ""
+    if report:
+        print("---- final report ----\n" + report)
+    if status != "finished":
+        print("---- errors ----\n" + ("\n".join(errors) or stderr_text[-1500:]))
+    adapters.call("round_end", meta, status, "\n".join([*errors, stderr_text]), ended)
+    if exit_code == EXIT_RETRY:
+        print(f"---- next ----\n{meta['engine']} is unavailable right now: don't retry it. Pick the next "
+              "best fit (another engine or yourself), then clean this run with --verdict unavailable."
+              + "".join(filter(None, adapters.call("next_hint", meta, status))))
+    return exit_code
+
+
+def refuse_nested() -> None:
+    if os.environ.get("AGENT_DISPATCH_RUN"):
+        sys.exit(f"agent-dispatch: this process is itself dispatched run "
+                 f"{os.environ['AGENT_DISPATCH_RUN']}; do the work here instead of dispatching it")
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    refuse_nested()
+    dispatch_started = now()
+    if not (args.why or "").strip():
+        sys.exit("agent-dispatch: run needs --why: one line on why this engine fits this piece better "
+                 "than you or the other engines. The weekly review compares it with the verdict.")
+    fields: dict = {}
+    for added in adapters.call("before_run", args):
+        fields.update(added or {})
+    if args.engine == orchestrator() and not getattr(args, "allow_self_dispatch", False):
+        sys.exit(f"agent-dispatch: you are {args.engine}; do this work yourself (or use a subagent) "
+                 "instead of dispatching it to another copy of yourself.")
+    adapter = adapters.get(args.engine)
+    adapter.prepare(args)
+    if reason := adapter.unavailable(args.model):
+        print(f"status unavailable\n---- errors ----\n{reason}\n---- next ----\n{args.engine} cannot run "
+              "now: pick the next best fit (another engine or yourself).", flush=True)
+        return EXIT_RETRY
+    adapters.call("dispatch_start")
+    repo = Path(git(Path(args.repo).resolve(), "rev-parse", "--show-toplevel").strip())
+    if not args.sparse and (size := tracked_bytes(repo, args.base or "HEAD")) > SPARSE_ABOVE_BYTES:
+        sys.exit(f"agent-dispatch: {repo.name} tracks {size / 1e9:.1f} GB at {args.base or 'HEAD'}; pass "
+                 "--sparse with the directories the task's code and tests depend on")
+    brief = Path(args.brief).read_text()
+    for added in adapters.call("before_create", args, repo, brief):
+        fields.update(added or {})
+    run_id = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slugify(args.name or brief.splitlines()[0])}"
+    out = RUNS / run_id
+    worktree = WORKTREES / run_id
+    branch = f"dispatch/{run_id}"
+    out.mkdir(parents=True)
+    WORKTREES.mkdir(parents=True, exist_ok=True)
+
+    base_ref = args.base or "HEAD"
+    sparse = [p.strip("/") for p in (args.sparse or [])]
+    add_worktree(repo, out, worktree, branch, base_ref)
+    if sparse:
+        git(worktree, "sparse-checkout", "set", "--cone", *sparse)
+    git(worktree, "checkout", "-q", branch)
+    if args.with_dirty:
+        copy_dirty_state(repo, worktree, sparse)
+        git(worktree, "add", "-A")
+        git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "--allow-empty", "-m",
+            "agent-dispatch baseline (source checkout's uncommitted state)")
+    base_sha = git(worktree, "rev-parse", "HEAD").strip()
+
+    meta = {
+        "id": run_id, "engine": args.engine, "model": args.model, "effort": args.effort,
+        "task": args.task, "kind": args.kind, "why": " ".join(args.why.split()),
+        "network": args.network, "full_access": args.full_access, "repo": str(repo), "worktree": str(worktree), "branch": branch,
+        "base_ref": base_ref, "base_sha": base_sha, "with_dirty": args.with_dirty,
+        "sparse": sparse,
+        "started": dispatch_started, "status": "running", "pid": os.getpid(),
+        "orchestrator": orchestrator(), "orchestrator_session": orchestrator_session(),
+        **fields,
+    }
+    if args.setup is not None:
+        meta["setup"] = args.setup
+    # Research needs the web whatever the verification command needs.
+    meta["test_needs"] = args.test_needs + (["network"] if args.kind == "research" and "network" not in args.test_needs else [])
+    meta["test_environment"] = adapter.profile(meta)
+    if meta["test_needs"]:
+        print(f"tests need {', '.join(meta['test_needs'])}: {args.engine} uses {meta['test_environment']}", flush=True)
+    save_meta(out, meta)
+    prompt = contract(meta) + brief
+    (out / "brief.md").write_text(prompt)
+
+    print(f"run {run_id}\nworktree {worktree}\nlog {out}" + adapter.header(meta), flush=True)
+    if args.setup is not None and not run_setup(out, meta, args.setup_timeout):
+        return 1
+    return run_engine(out, meta, args.timeout)
+
+
+def cmd_followup(args: argparse.Namespace) -> int:
+    refuse_nested()
+    out = run_dir(args.run)
+    meta = load_meta(out)
+    if meta["engine"] not in adapters.ADAPTERS:
+        sys.exit(f"agent-dispatch: engine {meta['engine']!r} is no longer supported; start a new run with another engine")
+    if meta.get("cleaned"):
+        sys.exit("agent-dispatch: run has been cleaned")
+    if not Path(meta["worktree"]).is_dir():
+        sys.exit("agent-dispatch: worktree is missing")
+    if meta.get("applied"):
+        sys.exit("agent-dispatch: run has already been applied")
+    if meta["status"] == "running":
+        sys.exit("agent-dispatch: run is still running")
+    if not meta.get("session"):
+        sys.exit("agent-dispatch: run has no session id")
+    if reason := adapters.get(meta["engine"]).unavailable(meta.get("model"), meta):
+        print(f"status unavailable\n---- errors ----\n{reason}\n---- next ----\nwait until it clears, "
+              "or finish the work another way.", flush=True)
+        return EXIT_RETRY
+
+    n = len(meta.get("followups", [])) + 1
+    if n >= 3 and not args.premise:
+        sys.exit(f"agent-dispatch: follow-up {n} needs --premise. Two rounds have not fixed it: write "
+                 "the assumption the fixes share as one sentence, test it directly, then pass it "
+                 "(or re-brief / do it yourself)")
+    brief = Path(args.brief).read_text()
+    if args.premise:
+        brief = f"Checked premise: {args.premise}\n\n{brief}"
+    try:
+        with (out / f"followup-{n}.md").open("x") as prompt:
+            prompt.write(f"{scope_line(meta)} Keep the original contract: no commits, "
+                         "pushes, or publishing. Finish with the three-part report (files changed, "
+                         "checks and results with each claim's evidence level, unfinished work).\n\n" + brief)
+    except FileExistsError:
+        sys.exit(f"agent-dispatch: follow-up {n} has already started")
+    meta.update(status="running", pid=os.getpid())
+    save_meta(out, meta)
+    return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification)
+
+
+def cmd_list(_: argparse.Namespace) -> int:
+    for path in sorted(RUNS.glob("*"))[-20:]:
+        try:
+            meta = load_meta(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        print(f"{meta['id']:<55} {meta['engine']:<7} {meta['status']:<13} {Path(meta['repo']).name}")
+    return 0
+
+
+def activity_line(out: Path, meta: dict) -> str | None:
+    """Liveness of a running run from its newest events file: CPU and file size say nothing
+    (engines wait on remote models, and some write nothing until the end)."""
+    files = [out / "events.jsonl", *sorted(out.glob("followup-*.events.jsonl"),
+                                           key=lambda f: int(f.name.split("-")[1].split(".")[0]))]
+    files = [f for f in files if f.is_file()]
+    if not files:
+        return None
+    events = files[-1]
+    items = json_lines(events)
+    adapter = adapters.get(meta.get("engine", ""))
+    tools = [name for item in items for name in adapter.tool_names(item)]
+    # An engine may repeat the update that starts one step: a (key, name) pair counts once per key.
+    seen, unique = set(), []
+    for name in tools:
+        key = name if isinstance(name, tuple) else object()
+        if key not in seen:
+            seen.add(key)
+            unique.append(name[1] if isinstance(name, tuple) else name)
+    tools = unique
+    mtime = dt.datetime.fromtimestamp(events.stat().st_mtime)
+    ago = max(0, round(time.time() - events.stat().st_mtime))
+    line = f"last activity: {mtime:%H:%M:%S} ({ago}s ago) · {len(items)} events · {len(tools)} tool calls"
+    return line + (f" · last tool: {tools[-1]}" if tools else "")
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    path = run_dir(args.run)
+    meta = load_meta(path)
+    print(json.dumps(meta, indent=2))
+    if meta.get("status") == "running":
+        print(activity_line(path, meta) or "last activity: no events file yet")
+    if Path(meta["worktree"]).is_dir():
+        print(full_diff(meta, stat=True) or "(no changes)")
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    path = run_dir(args.run)
+    meta = load_meta(path)
+    saved = path / "applied.patch"
+    if meta.get("worktree") and Path(meta["worktree"]).is_dir():
+        text = full_diff(meta)
+    elif saved.is_file():
+        text = saved.read_text()
+    else:
+        sys.exit(f"agent-dispatch: no worktree or saved patch for {meta['id']}")
+    sys.stdout.write(text)
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    path = run_dir(args.run)
+    meta = load_meta(path)
+    patch = full_diff(meta)
+    if not patch.strip():
+        print("nothing to apply")
+        return 0
+    target = Path(args.to or meta["repo"])
+    (path / "applied.patch").write_text(patch)
+    check = subprocess.run(["git", "-C", str(target), "apply", "--check", "-"], input=patch,
+                           text=True, capture_output=True)
+    if check.returncode != 0:
+        sys.stderr.write(check.stderr)
+        sys.exit("agent-dispatch: patch does not apply cleanly; nothing changed")
+    subprocess.run(["git", "-C", str(target), "apply", "-"], input=patch, text=True, check=True)
+    meta.update(applied=now(), applied_to=str(target))
+    save_meta(path, meta)
+    print(f"applied to {target}; patch saved at {path / 'applied.patch'}")
+    return 0
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    path = run_dir(args.run)
+    meta = load_meta(path)
+    if not meta.get("verdict"):
+        if not args.verdict or not (args.note or "").strip():
+            sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
+                     "what the run got right or wrong, and whether you fixed part of it yourself. "
+                     "It goes into the routing log.")
+        if args.fixed_by_orchestrator:
+            meta["fixed_by_orchestrator"] = True
+        meta["verdict"] = args.verdict
+        meta["note"] = " ".join(args.note.split())
+        refresh_metrics(path, meta)
+        meta["reviewed_at"] = now()
+        meta["metrics"]["delivery_seconds"] = stamp_delta(meta.get("started"), meta["reviewed_at"])
+        log_verdict(meta, args.verdict, args.note)
+        save_meta(path, meta)
+    repo = Path(meta["repo"])
+    if Path(meta["worktree"]).exists():
+        git(repo, "worktree", "remove", "--force", meta["worktree"])
+    git(repo, "branch", "-D", meta["branch"], check=False)
+    meta.update(cleaned=now())
+    save_meta(path, meta)
+    print(f"removed worktree and branch for {meta['id']}; logs kept in {path}")
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    report = review.build(HOME, review.parse_since(args.since))
+    if args.print:
+        print(report)
+        return 0
+    out = HOME / "reviews" / f"{dt.date.today():%Y-%m-%d}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report)
+    print(f"review evidence written to {out}")
+    return 0
+
+
+def engine_name(value: str) -> str:
+    if value in adapters.ADAPTERS:
+        return value
+    raise argparse.ArgumentTypeError(
+        f"invalid choice: {value!r} (choose from {', '.join(map(repr, adapters.ADAPTERS))}). Other engines are "
+        f"plugins: put a plugin's .py file in {' or '.join(map(str, adapters.plugin_dirs())) or 'a plugin directory'}")
+
+
+def main() -> int:
+    if sys.argv[1:2] == ["retro"]:
+        return retro.main(sys.argv[2:])
+    launched_as = Path(sys.argv[0]).name
+    parser = argparse.ArgumentParser(prog=launched_as if launched_as == "aaron-dispatch" else "agent-dispatch",
+                                     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run", help="run a brief with an engine in a fresh worktree")
+    engines = list(adapters.ADAPTERS.values())
+    run.add_argument("--kind", required=True, choices=KINDS,
+                     help="code: change code and pass its checks; review: report findings, change no file; "
+                          "research: sourced findings (network on); draft: write a document or script to given paths")
+    run.add_argument("--engine", required=True, type=engine_name, metavar="{" + ",".join(adapters.ADAPTERS) + "}",
+                     help="; ".join(["the coding agent that does the work", *(a.summary for a in engines if a.summary)]))
+    run.add_argument("--repo", default=".")
+    run.add_argument("--brief", required=True, help="file holding the task brief")
+    run.add_argument("--why", help="required: why this engine fits this piece (for the weekly review)")
+    run.add_argument("--name", help="short slug for the run id")
+    run.add_argument("--task", help="free-text task id stored on the run (for example CMW-1440); "
+                     "follow-ups keep it")
+    run.add_argument("--base", help="git ref to start from (default HEAD)")
+    run.add_argument("--with-dirty", action="store_true",
+                     help="carry the source checkout's uncommitted changes into the worktree")
+    run.add_argument("--setup", metavar="CMD", help="shell command to run in the worktree before "
+                     "the engine, outside its sandbox (output in setup.log)")
+    run.add_argument("--setup-timeout", type=int, default=1200,
+                     help="seconds allowed for setup (default 1200)")
+    run.add_argument("--sparse", nargs="+", metavar="DIR",
+                     help="check out only these directories (plus root files); use for huge repos")
+    run.add_argument("--network", action="store_true", help="allow network inside the sandbox")
+    run.add_argument("--test-needs", choices=("loopback", "network", "host"), nargs="+", default=[],
+                     help="select the engine profile for localhost servers, outbound network, or host tools/access")
+    run.add_argument("--full-access", action="store_true",
+                     help="run the engine without a sandbox (full disk and network); followups reuse it")
+    defaults = ", ".join(f"{a.name} {a.default_model}" for a in engines if a.default_model)
+    run.add_argument("--model", help="".join(f"{a.model_help}. " for a in engines if a.model_help)
+                     + (f"Default: {defaults}; the other engines use their CLI's default. " if defaults else
+                        "Without it an engine uses its CLI's default. ")
+                     + "Each run records the model it actually ran.")
+    run.add_argument("--effort", help="reasoning effort, chosen for this piece: low or medium for mechanical "
+                                      "edits, high for ordinary code, xhigh or max for hard design, debugging or "
+                                      "review. Without it an engine takes its own default: codex its config's, "
+                                      "claude its CLI's. Each run records the effort it ran with.")
+    run.add_argument("--timeout", type=int, help="seconds (default 3600, unless the engine's adapter sets another)")
+    adapters.call("run_options", run)
+    run.set_defaults(func=cmd_run)
+    followup = sub.add_parser("followup", help="resume a run's engine session with a review brief")
+    followup.add_argument("run")
+    followup.add_argument("--brief", required=True, help="file holding the follow-up brief")
+    followup.add_argument("--timeout", type=int, help="seconds (default 3600, unless the engine's adapter sets another)")
+    followup.add_argument("--premise", help="required from the third follow-up on: the shared "
+                          "assumption behind the failed rounds, and how you tested it")
+    followup.add_argument("--clarification", action="store_true",
+                          help="this follow-up answers a question: an intervention, not a correction")
+    followup.set_defaults(func=cmd_followup)
+    sub.add_parser("list").set_defaults(func=cmd_list)
+    for name, func in (("status", cmd_status), ("diff", cmd_diff), ("clean", cmd_clean)):
+        p = sub.add_parser(name)
+        p.add_argument("run")
+        if name == "clean":
+            p.add_argument("--verdict", choices=VERDICTS, help="logged to the routing log")
+            p.add_argument("--note", help="one line for the routing log")
+            p.add_argument("--fixed-by-orchestrator", action="store_true",
+                           help="count one intervention: the orchestrator fixed part of this run")
+        p.set_defaults(func=func)
+    apply = sub.add_parser("apply")
+    apply.add_argument("run")
+    apply.add_argument("--to", help="checkout to apply to (default: the source repo)")
+    apply.set_defaults(func=cmd_apply)
+    review = sub.add_parser("review", help="write the periodic review evidence (runs and sessions)")
+    review.add_argument("--since", default="7d", help="7d, 30d or a date YYYY-MM-DD (default 7d)")
+    review.add_argument("--print", action="store_true", help="print only; do not write reviews/<date>.md")
+    review.set_defaults(func=cmd_review)
+    sub.add_parser("retro", add_help=False, help="report where one task's effort went (see `retro --help`)")
+    args = parser.parse_args()
+    return args.func(args)
+
+
+def entry() -> int:
+    """The launcher's entry point: the same file answers to the name run-retro."""
+    if Path(sys.argv[0]).name in ("run-retro", "run-retro.py"):
+        return retro.main()
+    return main()

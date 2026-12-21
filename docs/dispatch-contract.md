@@ -9,8 +9,29 @@ The contract describes behavior that already runs every day. It was written down
 engine and its run history, not designed ahead of one. `packages/dispatch/contract.py` is its
 executable half and `packages/dispatch/test_contract.py` holds an engine to it.
 
-Status: the engine itself is not in this repository yet. Until it is, the conformance tests need
-`AARON_DISPATCH_BIN` to name an engine and are skipped without it. A skip is not a pass.
+## The engine
+
+The engine is `packages/dispatch`: the package `aaron_dispatch` and its launcher
+`packages/dispatch/bin/aaron-dispatch`. It needs Python 3.11 or later, git, and the command line of
+each coding agent it drives. A symlink to the launcher named `agent-dispatch` behaves the same, and
+one named `run-retro` goes straight to the `retro` command.
+
+Two engines are built in: `claude` (Claude Code) and `codex` (Codex CLI). Every other engine, and
+anything that belongs to one person's machine or accounts, is a plugin: a Python file in a directory
+named by `AARON_DISPATCH_PLUGINS` (separated like `PATH`), otherwise in
+`~/.config/aaron-skills/dispatch/plugins`. With no plugin the engine works with the two built-in
+engines, and asking for another names the engines there are and where plugins go. The interface is
+described at the top of `packages/dispatch/aaron_dispatch/adapters/__init__.py`: an adapter class for
+an engine, and functions for seven hook points.
+
+The state directory, `<state>` below, is `~/.agent-dispatch`. `AARON_DISPATCH_HOME` names another;
+`AGENT_DISPATCH_HOME` is read when that is not set.
+
+A code or review brief is sent with a block of working rules. `AARON_DISPATCH_WORKER_RULES` names
+the file that holds it; otherwise the engine sends the neutral set it ships with.
+
+Besides the commands of the contract the engine has `review`, which gathers a period's runs and
+sessions into one report, and `retro`, which reports where one task's effort went.
 
 ## A run
 
@@ -127,8 +148,13 @@ python3 packages/dispatch/contract.py check-runs ~/.agent-dispatch/runs --level 
 ```
 
 ```bash
-AARON_DISPATCH_BIN=/path/to/engine python3 -m unittest discover -s packages/dispatch -p 'test_*.py'
+python3 -m unittest discover -s packages/dispatch -p 'test_*.py'
+python3 -m unittest discover -s packages/dispatch/tests -p 'test_*.py'
 ```
+
+The first command runs the conformance tests against the engine in this repository;
+`AARON_DISPATCH_BIN=/path/to/engine` holds another engine to the same contract. The second runs the
+engine's own suite, with no plugin loaded.
 
 The conformance tests drive the engine only through its commands, with a stand-in agent on `PATH`
 and their own home, state directory and repository. They assert the points above: isolation from

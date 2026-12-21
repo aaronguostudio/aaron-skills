@@ -2,8 +2,8 @@
 
 RecordTests: the validator accepts a v1 record and names each way a record can break the contract.
 ConformanceTests: a dispatch engine, driven only through its command line with a stand-in coding
-agent, behaves as docs/dispatch-contract.md says. Point AARON_DISPATCH_BIN at the engine to test;
-without one the conformance tests are skipped, and a skip is not a pass.
+agent, behaves as docs/dispatch-contract.md says. They test the engine beside this file
+(bin/aaron-dispatch); AARON_DISPATCH_BIN names another engine to hold to the same contract.
 """
 import copy
 import json
@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import contract  # noqa: E402
 
-ENGINE = os.environ.get("AARON_DISPATCH_BIN") or ""
+ENGINE = os.environ.get("AARON_DISPATCH_BIN") or str(Path(__file__).resolve().parent / "bin" / "aaron-dispatch")
 
 RECORD = {
     "id": "20260102-030405-add-export", "engine": "codex", "model": "example-model", "effort": "high",
