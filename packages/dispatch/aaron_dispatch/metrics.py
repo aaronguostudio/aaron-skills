@@ -5,6 +5,7 @@ import datetime as dt
 from pathlib import Path
 
 from . import adapters
+from .checks import suffix as checks_suffix
 from .state import ROUTING_LOG, orchestrator, stamp_delta
 
 # The token counts a round's `usage` record holds, when its adapter reports one.
@@ -79,7 +80,7 @@ def metrics_suffix(meta: dict) -> str:
             f"elapsed={elapsed_label}, delivery={delivery_label}, interventions={metrics['interventions']}, "
             f"rework={mark}, corrections={rework['followup_corrections']}, "
             f"supervisor_fix={bool(meta.get('fixed_by_orchestrator'))}"
-            + measured + usage_suffix(meta) + settings_suffix(meta) + ran_as)
+            + measured + usage_suffix(meta) + settings_suffix(meta) + ran_as + checks_suffix(meta))
 
 
 def settings_values(settings: dict) -> tuple[str, str]:

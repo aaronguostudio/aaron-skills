@@ -1,4 +1,4 @@
-# Dispatch contract (version 1)
+# Dispatch contract (version 2)
 
 Dispatch hands one piece of work to a coding agent in an isolated copy of a repository, keeps a
 record of what happened and waits for a verdict before it cleans up. This page is the contract
@@ -55,9 +55,12 @@ A run that was refused creates nothing: no run directory, no worktree, no branch
 | `followup RUN` | Another round in the same session | `--brief FILE` |
 | `status RUN` | Print the run record as JSON, then a summary of the change | |
 | `diff RUN` | Print the change as a patch | |
-| `apply RUN` | Apply the change to the source checkout | optional `--to` |
+| `apply RUN` | Apply the change to the source checkout | optional `--to`, `--expect-tree HASH` |
 | `clean RUN` | Record the verdict, log it, remove the worktree and branch | `--verdict`, `--note` the first time |
 | `list` | List runs | |
+| `brief check` | Inspect a brief without starting a run | `--brief FILE`, optional `--repo PATH`, `--strict`, `--kind`, `--check CMD` |
+| `check RUN` | Run the declared checks again | optional repeatable `--cmd CMD` |
+| `stop RUN` | Request termination of the current agent | |
 
 `run` refuses to start without `--why` or `--kind`, and inside a process that is itself a
 dispatched run (the engine sets `AGENT_DISPATCH_RUN` for the agent it starts), so a dispatched
@@ -65,6 +68,105 @@ agent never dispatches further.
 
 `clean` refuses a run that has no verdict yet unless it is given one. The verdict is the price of
 cleaning up.
+
+## Project profiles
+
+Dispatch reads local JSON files from `AARON_DISPATCH_PROJECTS` or, by default,
+`~/.config/aaron-skills/dispatch/projects/`. Treat profiles as trusted executable configuration.
+For example, a file named `shop.json` could contain
+
+```json
+{
+  "name": "shop",
+  "match": {"remote": "example-org/shop", "path": "/work/shop"},
+  "setup": "make deps",
+  "test_needs": ["loopback"],
+  "full_access": false,
+  "checks": [{"name": "full", "command": "make check", "timeout": 1800}]
+}
+```
+
+Only `name` and `match` are required. Supply one or both match keys. An origin URL containing
+`remote` matches even in linked worktrees. An absolute `path` matches the repository root.
+A malformed file or multiple matches stop creation. Use `--no-profile` to bypass loading.
+`--setup`, `--test-needs` and `--full-access` take precedence over defaults. The record names
+the chosen `profile`. A check needs a name, shell command and positive integer timeout in seconds.
+A profile check with `"baseline": false` is not run before the agent starts and is still rerun by
+`check RUN`: use it for a project gate too slow to run before every run.
+
+## Brief and checks
+
+`brief check` checks repository-relative backtick paths against HEAD, skipping globs and new paths.
+It flags instructions to commit or push, credential shapes (kind and line only), and paths also
+named by running briefs in the repository. With `--kind code` it warns if neither flags nor the
+profile declare checks. Findings return 0 unless `--strict` requests 1. The original brief is
+still stored verbatim when dispatched. Keep credentials out of briefs and command output.
+
+Every run gets the same advisory scan against its base commit before launch. Findings are printed
+to stderr as `warning:` lines and recorded as `preflight: {"warnings": [string, ...]}`. A brief
+with nothing to report prints nothing and leaves no `preflight` key. Findings never prevent launch.
+
+`run --check CMD` is repeatable. Profile checks come first. The first declaration of each command
+wins. Flag commands use their command as the name and a timeout of 1800 seconds. The optional
+`checks` array holds these declarations. After setup, each runs in the worktree outside the agent
+sandbox unless `--no-baseline` was given. Commands can change that worktree. A baseline exit of
+126 or 127 ends the run as `setup_failed` before the agent starts. Other failures and successes
+are described in the preamble. A timeout counts as exit 124.
+
+`check RUN` reruns the stored commands in that same worktree after a round, adding any `--cmd`
+commands for this invocation only. It prints pass or fail and the change in exit code from the
+baseline. It exits 0 for all passing, 1 for failures and 2 for no commands. Each result in
+`baseline` contains `name`, `command`, integer `exit`, numeric `seconds` and a string `tail`
+of the last 20 combined output lines. Each rerun appends an object to `check_runs` with start
+timestamp `at` and a `results` array of the same shape.
+
+`clean --verdict pass` warns if declared checks were never rerun after the latest round or the
+last invocation had failures. It still cleans. Only runs with declarations add `checks=N/M` to
+the routing log (passed declarations over total declarations at last rerun), or `checks=unrun`.
+
+## Review and admission
+
+`run --kind review --of RUN` takes the builder's repository and baseline commit, including its
+setup baseline. Omit `--repo`, `--base` and `--with-dirty`. The new worktree receives the current
+builder patch as uncommitted work visible in `git diff`. The preamble identifies the run, engine,
+model and brief path. Changing content during the review fails that round. The reviewer records
+`reviews_run` and the builder appends `{run, engine, model, vendor}` to `reviews` at creation.
+The model in this link is the requested model and can be null. Adapters may override `vendor`.
+The default is the adapter name, except for `claude` (anthropic) and `codex` (openai). Equal
+vendors require `--same-vendor`.
+
+Set `AARON_DISPATCH_MAX_UNREVIEWED=N` to refuse new runs when this orchestrator has more than
+N runs with a worktree, no verdict and a latest round that ended over 24 hours ago. The message
+lists up to five oldest runs. Review each with `clean RUN --verdict ... --note ...` or bypass
+once with `--allow-unreviewed`. With the variable unset there is no count.
+
+## Machine commands
+
+The following commands print one JSON document to stdout.
+
+- `status RUN --json` gives the record plus `contract_version` (2), `exit_code` (null while
+  running), the latest round's `final_path` and `tree` (null after removal).
+- `list --json` gives all runs as objects with `id`, `engine`, `status`, `kind`, `repo`, `started`,
+  `ended` and `verdict`. Missing values are null.
+- `diff RUN --json` needs the worktree and gives `id`, `tree`, `files` (path and Git status
+  per file, renames shown as deletion and addition) and `patch_path` under the run directory.
+- `run --json` gives `id` and `status` for a created or reused run. Other progress goes to stderr.
+
+A temporary Git index captures tracked and non-ignored untracked files. The worktree's own index
+and files stay untouched. `apply RUN --expect-tree HASH` compares before saving or applying a
+patch. On mismatch it shows both hashes and refuses. On success the patch comes from the checked
+tree. Omitting the flag retains the usual apply behavior.
+
+`run --key KEY` stores a string `key`. Repeating it in the same state directory returns the
+existing id, status and exit code (0 while running) without starting anything. Keyed creation
+uses POSIX file locking. `stop RUN` asks the waiting dispatcher to terminate its own agent,
+then kill it after a one-second grace period. The waiting command closes with `stopped`.
+Stopping an inactive run reports its status and exits 1.
+
+`run --clean-env` sets `clean_env: true` for the agent and its follow-ups. It conflicts with
+full access and host test needs, including profile defaults. The agent inherits only `PATH`,
+`HOME`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`, `USER`, `SHELL`, `AGENT_DISPATCH_*`,
+`AARON_DISPATCH_*` and adapter environment additions. Setup and checks still run on the host.
 
 ## Exit codes
 
@@ -75,6 +177,7 @@ cleaning up.
 | `finished` | 0 | The engine exited cleanly and reported no error |
 | `failed`, `setup_failed` | 1 | The engine or the setup command failed |
 | `rate_limited`, `unavailable` | 75 | The engine cannot work right now: do not retry it, use another |
+| `stopped` | 1 | A dispatcher stopped the agent on request |
 | `timeout` | 124 | The round ran out of time; its session is kept for a follow-up |
 
 A refused command returns a code other than 0, 75 and 124.
@@ -108,7 +211,7 @@ Every record has: `id`, `engine`, `model`, `effort`, `repo`, `worktree`, `branch
 `base_sha`, `with_dirty`, `sparse`, `network`, `started`, `status`, `pid`. `model` and `effort`
 may be null: the engine then used its own default.
 
-A version 1 engine also writes `kind`, `why`, `orchestrator`, `full_access`, `test_needs`,
+Both versions also write `kind`, `why`, `orchestrator`, `full_access`, `test_needs`,
 `test_environment` and `timeout_seconds` when the run starts.
 
 When the first round ends it adds `ended`, `engine_exit`, `session`, `ran_with` (the model and
@@ -127,8 +230,10 @@ Timestamps are ISO 8601 with an offset.
 Keys this page does not name are extensions. An engine may add them, for example for an account,
 for token usage or for the machine's load, and a reader must ignore the ones it does not know.
 
-`contract.py` checks a record at two levels. `core` is what every record ever written satisfies.
-`v1` is what an engine that claims this version writes today.
+`contract.py` checks records. `core` is what every record ever written satisfies.
+`v1` and `v2` use the same required fields. Version 2 additions are optional and checked when
+present. Version 1 records remain valid. `STATUS_EXIT_V2` and `exit_code_for` include stopped.
+`STATUS_EXIT` retains the v1 enumeration.
 
 ## The routing log
 
@@ -161,8 +266,7 @@ and their own home, state directory and repository. They assert the points above
 the source checkout, the record at each step, one exit code per status, refusals that create
 nothing, and one routing-log line per verdict.
 
-## Not in version 1
+## Remaining limitation
 
-These are known needs of a product host and are not promised yet: machine-readable command
-output, a `stop` command, `apply` bound to the reviewed tree, an idempotency key for `run`, and a
-sandbox profile that carries no secrets by default.
+Dispatch does not provide a no-secrets sandbox. `--clean-env` limits environment variables only.
+The agent's own sandbox decides which files it can read, including credentials in its home directory.

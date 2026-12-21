@@ -44,17 +44,18 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import redirect_stdout
 from pathlib import Path
 
-from . import adapters, retro, review
+from . import adapters, checks, machine, preflight, profiles, retro, review
 from .adapters import codex, claude  # noqa: F401  (each registers its engine)
 from .brief import contract, scope_line
 from .metrics import log_verdict, refresh_metrics, settings_label
 from .rounds import classify, ran_with, run_process
 from .state import (DEFAULT_TIMEOUT, EXIT_RETRY, EXIT_TIMEOUT, GIT_ID, HOME, KINDS, RUNS, SPARSE_ABOVE_BYTES,
                     VERDICTS, WORKTREES, git, json_lines, load_meta, now, orchestrator, orchestrator_session,
-                    run_dir, save_meta, slugify, stamp_delta, tracked_bytes)
-from .worktree import add_worktree, changed_files, copy_dirty_state, full_diff
+                    records, run_dir, save_meta, slugify, stamp_delta, tracked_bytes)
+from .worktree import add_worktree, changes, changed_files, copy_dirty_state, full_diff, patch_bytes, seed_review, snapshot
 
 adapters.load_plugins()
 
@@ -69,6 +70,9 @@ def run_setup(out: Path, meta: dict, timeout: int) -> bool:
         meta["setup_exit"] = EXIT_TIMEOUT if code is None else code
         if code is None:
             print(f"setup timed out after {timeout} seconds", file=output)
+        if code == 0 and meta.get("reviews_run"):
+            save_meta(out, meta)
+            return True
         if code == 0:
             try:
                 git(worktree, "add", "-A")
@@ -80,10 +84,16 @@ def run_setup(out: Path, meta: dict, timeout: int) -> bool:
                 return True
             except subprocess.CalledProcessError as exc:
                 print(f"setup baseline failed: {exc.stderr}", file=output)
+    return setup_failed(out, meta, log.read_text(errors="replace")[-1500:])
+
+
+def setup_failed(out, meta, reason):
     meta.update(status="setup_failed", ended=now())
+    meta.update(engine_exit=None, timeout_seconds=meta.get("timeout_seconds", DEFAULT_TIMEOUT),
+                ran_with=ran_with(meta, out / "events.jsonl"), errors=[reason])
     refresh_metrics(out, meta)
     save_meta(out, meta)
-    print("status setup_failed\n" + log.read_text(errors="replace")[-1500:])
+    print("status setup_failed\n" + reason)
     return False
 
 
@@ -98,6 +108,9 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
     rnd = adapters.Round(meta=meta, followup=followup, prompt=out / (f"{prefix}md" if followup else "brief.md"),
                          final=final, events=events, session=meta["session"] if followup else None,
                          default_timeout=DEFAULT_TIMEOUT, timeout=timeout, record={}, notes=[])
+    stop = machine.stop_file(out, meta)
+    review_input = meta.get("kind") == "review" and (meta.get("reviews_run") or meta.get("checks"))
+    before = snapshot(meta) if review_input else None
     adapter.begin(rnd)
     early, rnd.record = rnd.record, {}
     if timeout is None:
@@ -109,16 +122,22 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
         cmd, stdin_text = adapter.command(rnd)
         with events.open("w") as stdout, stderr_log.open("w") as stderr:
             code = run_process(cmd, Path(meta["worktree"]), timeout, stdout, stderr, stdin_text,
-                               base_env=adapter.env(rnd))
+                               base_env=machine.agent_env(adapter, rnd), stop=stop)
     finally:
         adapter.end(rnd)
 
     stderr_text = stderr_log.read_text(errors="replace")
     errors, session = adapter.finalize(rnd, code)
-    if meta.get("kind") == "review" and (changed := changed_files(Path(meta["worktree"]))):
-        errors = [*errors, f"a review must not change files; changed: {', '.join(changed)}"]
+    if meta.get("kind") == "review":
+        changed = ([c["path"] for c in changes(meta, snapshot(meta), before)] if before
+                   else changed_files(Path(meta["worktree"])))
+        if changed:
+            errors = [*errors, f"a review must not change files; changed: {', '.join(changed)}"]
     status, exit_code = classify(code, errors, stderr_text, adapter.outage_pattern)
-    ended = now()
+    if stop.exists():
+        status, exit_code = "stopped", 1
+        stop.unlink()
+    ended = dt.datetime.now().astimezone().isoformat() if meta.get("checks") else now()
     settings = ran_with(meta, events)
     if followup:
         final.touch(exist_ok=True)  # Keep a report file even if the turn produced no text.
@@ -163,10 +182,32 @@ def refuse_nested() -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     refuse_nested()
+    with machine.key_lock(args.key):
+        if args.key is not None:
+            for meta in records():
+                if meta.get("key") == args.key:
+                    return machine.show_run(meta, args.json)
+        with redirect_stdout(sys.stderr if args.json else sys.stdout):
+            created = create_run(args)
+    if isinstance(created, int):
+        return created
+    out, meta, brief, builder = created
+    with redirect_stdout(sys.stderr if args.json else sys.stdout):
+        code = start_round(args, out, meta, brief, builder)
+    if args.json:
+        machine.show_run(meta, True)
+    return code
+
+
+def create_run(args):
     dispatch_started = now()
     if not (args.why or "").strip():
         sys.exit("agent-dispatch: run needs --why: one line on why this engine fits this piece better "
                  "than you or the other engines. The weekly review compares it with the verdict.")
+    if not args.allow_unreviewed:
+        profiles.hygiene()
+    builder = profiles.review_target(args) if args.of else None
+    args.repo = args.repo or "."
     fields: dict = {}
     for added in adapters.call("before_run", args):
         fields.update(added or {})
@@ -181,13 +222,17 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_RETRY
     adapters.call("dispatch_start")
     repo = Path(git(Path(args.repo).resolve(), "rev-parse", "--show-toplevel").strip())
+    fields.update(profiles.configure(args, repo))
+    if builder:
+        fields["reviews_run"] = builder["id"]
     if not args.sparse and (size := tracked_bytes(repo, args.base or "HEAD")) > SPARSE_ABOVE_BYTES:
         sys.exit(f"agent-dispatch: {repo.name} tracks {size / 1e9:.1f} GB at {args.base or 'HEAD'}; pass "
                  "--sparse with the directories the task's code and tests depend on")
     brief = Path(args.brief).read_text()
     for added in adapters.call("before_create", args, repo, brief):
         fields.update(added or {})
-    run_id = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slugify(args.name or brief.splitlines()[0])}"
+    title = (brief.splitlines() or ["task"])[0]
+    run_id = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slugify(args.name or ('task' if preflight.secrets(title) else title))}"
     out = RUNS / run_id
     worktree = WORKTREES / run_id
     branch = f"dispatch/{run_id}"
@@ -217,6 +262,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         "orchestrator": orchestrator(), "orchestrator_session": orchestrator_session(),
         **fields,
     }
+    # Every run is scanned; a brief with nothing to report leaves no trace on the record.
+    warnings = list(preflight.warnings(repo, base_sha, brief, args.kind == "code" and not meta.get("checks")))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if warnings:
+        meta["preflight"] = {"warnings": warnings}
     if args.setup is not None:
         meta["setup"] = args.setup
     # Research needs the web whatever the verification command needs.
@@ -225,12 +276,29 @@ def cmd_run(args: argparse.Namespace) -> int:
     if meta["test_needs"]:
         print(f"tests need {', '.join(meta['test_needs'])}: {args.engine} uses {meta['test_environment']}", flush=True)
     save_meta(out, meta)
+    if builder:
+        brief = profiles.review_brief(builder, meta, brief)
     prompt = contract(meta) + brief
     (out / "brief.md").write_text(prompt)
 
     print(f"run {run_id}\nworktree {worktree}\nlog {out}" + adapter.header(meta), flush=True)
+    return out, meta, brief, builder
+
+
+def start_round(args, out, meta, brief, builder):
+    if builder:
+        try:
+            seed_review(builder, Path(meta["worktree"]))
+        except subprocess.CalledProcessError:
+            setup_failed(out, meta, "could not apply the builder's patch for review")
+            return 1
     if args.setup is not None and not run_setup(out, meta, args.setup_timeout):
         return 1
+    if meta.get("checks") and not args.no_baseline:
+        if failure := checks.baseline(out, meta):
+            setup_failed(out, meta, failure)
+            return 1
+        (out / "brief.md").write_text(contract(meta) + checks.preamble(meta) + brief)
     return run_engine(out, meta, args.timeout)
 
 
@@ -275,7 +343,9 @@ def cmd_followup(args: argparse.Namespace) -> int:
     return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification)
 
 
-def cmd_list(_: argparse.Namespace) -> int:
+def cmd_list(args: argparse.Namespace) -> int:
+    if args.json:
+        return machine.listing()
     for path in sorted(RUNS.glob("*"))[-20:]:
         try:
             meta = load_meta(path)
@@ -314,6 +384,8 @@ def activity_line(out: Path, meta: dict) -> str | None:
 def cmd_status(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
+    if args.json:
+        return machine.status(path, meta)
     print(json.dumps(meta, indent=2))
     if meta.get("status") == "running":
         print(activity_line(path, meta) or "last activity: no events file yet")
@@ -325,6 +397,8 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_diff(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
+    if args.json:
+        return machine.diff(path, meta)
     saved = path / "applied.patch"
     if meta.get("worktree") and Path(meta["worktree"]).is_dir():
         text = full_diff(meta)
@@ -339,18 +413,24 @@ def cmd_diff(args: argparse.Namespace) -> int:
 def cmd_apply(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
-    patch = full_diff(meta)
+    if args.expect_tree is not None:
+        tree = snapshot(meta)
+        if tree != args.expect_tree:
+            sys.exit(f"agent-dispatch: expected tree {args.expect_tree}, current tree {tree}; nothing changed")
+        patch = patch_bytes(meta, tree)
+    else:
+        patch = full_diff(meta).encode()
     if not patch.strip():
         print("nothing to apply")
         return 0
     target = Path(args.to or meta["repo"])
-    (path / "applied.patch").write_text(patch)
+    (path / "applied.patch").write_bytes(patch)
     check = subprocess.run(["git", "-C", str(target), "apply", "--check", "-"], input=patch,
-                           text=True, capture_output=True)
+                           capture_output=True)
     if check.returncode != 0:
-        sys.stderr.write(check.stderr)
+        sys.stderr.write(check.stderr.decode(errors="replace"))
         sys.exit("agent-dispatch: patch does not apply cleanly; nothing changed")
-    subprocess.run(["git", "-C", str(target), "apply", "-"], input=patch, text=True, check=True)
+    subprocess.run(["git", "-C", str(target), "apply", "-"], input=patch, check=True)
     meta.update(applied=now(), applied_to=str(target))
     save_meta(path, meta)
     print(f"applied to {target}; patch saved at {path / 'applied.patch'}")
@@ -365,6 +445,8 @@ def cmd_clean(args: argparse.Namespace) -> int:
             sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
                      "what the run got right or wrong, and whether you fixed part of it yourself. "
                      "It goes into the routing log.")
+        if args.verdict == "pass":
+            checks.warn_if_needed(meta)
         if args.fixed_by_orchestrator:
             meta["fixed_by_orchestrator"] = True
         meta["verdict"] = args.verdict
@@ -418,7 +500,12 @@ def main() -> int:
                           "research: sourced findings (network on); draft: write a document or script to given paths")
     run.add_argument("--engine", required=True, type=engine_name, metavar="{" + ",".join(adapters.ADAPTERS) + "}",
                      help="; ".join(["the coding agent that does the work", *(a.summary for a in engines if a.summary)]))
-    run.add_argument("--repo", default=".")
+    run.add_argument("--repo")
+    run.add_argument("--check", action="append", default=[], metavar="CMD")
+    run.add_argument("--key")
+    run.add_argument("--of", metavar="RUN")
+    for flag in ("no-profile", "no-baseline", "allow-unreviewed", "same-vendor", "json", "clean-env"):
+        run.add_argument("--" + flag, action="store_true")
     run.add_argument("--brief", required=True, help="file holding the task brief")
     run.add_argument("--why", help="required: why this engine fits this piece (for the weekly review)")
     run.add_argument("--name", help="short slug for the run id")
@@ -459,7 +546,23 @@ def main() -> int:
     followup.add_argument("--clarification", action="store_true",
                           help="this follow-up answers a question: an intervention, not a correction")
     followup.set_defaults(func=cmd_followup)
-    sub.add_parser("list").set_defaults(func=cmd_list)
+    listing = sub.add_parser("list")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(func=cmd_list)
+    check = sub.add_parser("check")
+    check.add_argument("run")
+    check.add_argument("--cmd", dest="extra", action="append", default=[])
+    check.set_defaults(func=checks.cmd_check)
+    stop = sub.add_parser("stop")
+    stop.add_argument("run")
+    stop.set_defaults(func=machine.cmd_stop)
+    brief = sub.add_parser("brief").add_subparsers(required=True).add_parser("check")
+    brief.add_argument("--brief", required=True)
+    brief.add_argument("--repo", default=".")
+    brief.add_argument("--kind", choices=KINDS)
+    brief.add_argument("--check", action="append")
+    brief.add_argument("--strict", action="store_true")
+    brief.set_defaults(func=preflight.cmd_brief)
     for name, func in (("status", cmd_status), ("diff", cmd_diff), ("clean", cmd_clean)):
         p = sub.add_parser(name)
         p.add_argument("run")
@@ -468,9 +571,12 @@ def main() -> int:
             p.add_argument("--note", help="one line for the routing log")
             p.add_argument("--fixed-by-orchestrator", action="store_true",
                            help="count one intervention: the orchestrator fixed part of this run")
+        else:
+            p.add_argument("--json", action="store_true")
         p.set_defaults(func=func)
     apply = sub.add_parser("apply")
     apply.add_argument("run")
+    apply.add_argument("--expect-tree")
     apply.add_argument("--to", help="checkout to apply to (default: the source repo)")
     apply.set_defaults(func=cmd_apply)
     review = sub.add_parser("review", help="write the periodic review evidence (runs and sessions)")

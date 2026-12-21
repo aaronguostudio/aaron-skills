@@ -38,6 +38,12 @@ class Round(SimpleNamespace):
 
 class Adapter:
     name = ""
+
+    @property
+    def vendor(self):
+        """Override on a plugin class when two engines share a vendor."""
+        return {"claude": "anthropic", "codex": "openai"}.get(self.name, self.name)
+
     summary = ""          # a clause for the --engine help
     model_help = ""       # a clause for the --model help
     default_model = None  # the model dispatch passes when --model is absent (None: the agent's own default)

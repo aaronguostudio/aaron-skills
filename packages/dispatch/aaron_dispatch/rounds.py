@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 from . import adapters
@@ -25,11 +26,11 @@ UNAVAILABLE_RE = re.compile(
 
 def run_process(cmd: str | list[str], worktree: Path, timeout: int, stdout, stderr,
                 stdin_text: str | None = None, *, shell: bool = False,
-                base_env: dict[str, str] | None = None) -> int | None:
-    setup_group = shell and os.name == "posix"
+                base_env: dict[str, str] | None = None, stop: Path | None = None) -> int | None:
+    own_group = (shell or stop is not None) and os.name == "posix"
     try:
         env = {**(os.environ if base_env is None else base_env), "AGENT_DISPATCH_RUN": worktree.name}
-        proc = subprocess.Popen(cmd, shell=shell, cwd=worktree, start_new_session=setup_group, env=env,
+        proc = subprocess.Popen(cmd, shell=shell, cwd=worktree, start_new_session=own_group, env=env,
                                 stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
                                 stdout=stdout, stderr=stderr, text=True)
     except OSError as exc:
@@ -37,14 +38,38 @@ def run_process(cmd: str | list[str], worktree: Path, timeout: int, stdout, stde
         return 1
     with proc:
         try:
-            proc.communicate(stdin_text, timeout=timeout)
+            if stop is None:
+                proc.communicate(stdin_text, timeout=timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while not stop.exists():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return None
+                    try:
+                        proc.communicate(stdin_text, timeout=min(.25, remaining))
+                        return proc.returncode
+                    except subprocess.TimeoutExpired:
+                        stdin_text = None  # communicate resumes the original input on retry
+                if own_group:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                else:
+                    proc.terminate()
+                try:
+                    return proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    if own_group:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                    return proc.wait()
             return proc.returncode
         except subprocess.TimeoutExpired:
             return None
         finally:
             if proc.returncode is None:
-                # Stop the setup shell's children too, including on interruption.
-                if setup_group:
+                # Stop children too, including on interruption.
+                if own_group:
                     os.killpg(proc.pid, signal.SIGKILL)
                 else:
                     proc.kill()

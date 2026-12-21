@@ -134,3 +134,11 @@ def stamp_delta(start, end) -> int | None:
         return max(0, round((dt.datetime.fromisoformat(end) - dt.datetime.fromisoformat(start)).total_seconds()))
     except (TypeError, ValueError):
         return None
+
+
+def records():
+    for path in sorted(RUNS.glob("*/meta.json")):
+        try:
+            yield load_meta(path.parent)
+        except (OSError, ValueError):
+            continue

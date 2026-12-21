@@ -1,10 +1,12 @@
 """The run's git worktree: making it, carrying uncommitted work into it, and reading its change."""
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -58,3 +60,40 @@ def full_diff(meta: dict, stat: bool = False) -> str:
     worktree = Path(meta["worktree"])
     git(worktree, "add", "-A", "-N")  # make new files visible to diff without staging content
     return git(worktree, "diff", "--stat" if stat else "--binary", meta["base_sha"])
+
+
+def snapshot(meta):
+    """Write immutable tree objects via a scratch index. Preserve sparse and staged entries."""
+    worktree = Path(meta["worktree"])
+    if not worktree.is_dir():
+        sys.exit("agent-dispatch: worktree is missing")
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        source = Path(git(worktree, "rev-parse", "--absolute-git-dir").strip()) / "index"
+        if source.exists():
+            shutil.copyfile(source, index)
+            # Git compares file timestamps against the index timestamp before trusting
+            # cached sizes. Make entries racily clean so even a preserved mtime gets
+            # a content comparison. Keep the sparse and staged path set intact.
+            os.utime(index, (1, 1))
+        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        sh(["git", "add", "-A"], cwd=worktree, env=env)
+        return sh(["git", "write-tree"], cwd=worktree, env=env).stdout.strip()
+
+
+def patch_bytes(meta, tree):
+    return subprocess.check_output(["git", "-C", meta["worktree"], "diff", "--binary", "--no-ext-diff",
+                                    meta["base_sha"], tree])
+
+
+def changes(meta, tree, base=None):
+    raw = git(Path(meta["worktree"]), "diff", "--no-renames", "--name-status", "-z",
+              base or meta["base_sha"], tree).split("\0")
+    return [dict(path=path, status=status) for status, path in zip(raw[::2], raw[1::2])]
+
+
+def seed_review(builder, worktree):
+    patch = patch_bytes(builder, snapshot(builder))
+    if patch:
+        subprocess.run(["git", "apply", "--whitespace=nowarn", "--intent-to-add", "-"],
+                       cwd=worktree, input=patch, check=True)
