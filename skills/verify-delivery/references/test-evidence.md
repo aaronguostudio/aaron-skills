@@ -129,6 +129,29 @@ per process) or modified input cannot satisfy the expected failure. The helper
 checks observed signals, not the correctness of the business rule. A pin detects
 drift only when its original value and runner are independently controlled.
 
+## Check work another agent returned
+
+A worker's report is a claim. Rerun its checks yourself, outside the worker's
+sandbox, on the exact tree you will accept, and compare with the result on the
+unchanged code: a check that was already failing is not the worker's defect,
+and a check that never ran proves nothing. For consequential state, access,
+money or deletion, ask a reviewer from a different model family than the
+builder, and keep a finding only when a command shows it.
+
+Where the host has the optional Aaron Skills dispatch engine, it keeps this
+evidence on the run's record:
+
+```
+aaron-dispatch check RUN                          # rerun the declared checks in the run's disposable worktree
+aaron-dispatch run --kind review --of RUN --engine OTHER --brief FILE --why "..."
+aaron-dispatch status RUN --json                  # the tree hash that was checked
+aaron-dispatch apply RUN --expect-tree HASH       # accept exactly that tree
+```
+
+The helper below can run inside the same disposable worktree, so a mutation
+never touches the source checkout. Without the engine, use a disposable copy
+and record the commands and results in the existing handoff.
+
 ## Resolve the result
 
 - Exit 0, `checked`. Report only the claims exercised and the tested environment.
