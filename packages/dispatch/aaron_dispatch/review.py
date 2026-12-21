@@ -193,9 +193,11 @@ def runs_section(home: Path, runs: list[dict]) -> list[str]:
         out.append(f"- `{meta.get('id')}` {meta.get('orchestrator') or '?'}→{meta.get('engine')} "
                    f"({settings(meta)}) | {meta.get('task') or '—'} | **{meta.get('verdict') or 'unreviewed'}** "
                    f"| why: {clip(meta.get('why') or 'not recorded')} | review: {clip(note) or '—'}")
-    stale = [m["id"] for m in runs if not m.get("verdict") and m.get("status") != "running"]
-    if stale:
-        out += ["", f"Not cleaned with a verdict yet: {', '.join(f'`{r}`' for r in stale)}"]
+    open_runs = [m for m in runs if not m.get("verdict") and m.get("status") != "running"]
+    for label, ids in (("Not cleaned with a verdict yet", [m["id"] for m in open_runs if not m.get("cleaned")]),
+                       ("Removed without a review (patch saved)", [m["id"] for m in open_runs if m.get("cleaned")])):
+        if ids:
+            out += ["", f"{label}: {', '.join(f'`{r}`' for r in ids)}"]
     return out + [""]
 
 

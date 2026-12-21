@@ -57,6 +57,7 @@ A run that was refused creates nothing: no run directory, no worktree, no branch
 | `diff RUN` | Print the change as a patch | |
 | `apply RUN` | Apply the change to the source checkout | optional `--to`, `--expect-tree HASH` |
 | `clean RUN` | Record the verdict, log it, remove the worktree and branch | `--verdict`, `--note` the first time |
+| `clean RUN --unreviewed` | Save the change as a patch, remove the worktree and branch, record no verdict | `--note` |
 | `list` | List runs | |
 | `brief check` | Inspect a brief without starting a run | `--brief FILE`, optional `--repo PATH`, `--strict`, `--kind`, `--check CMD` |
 | `check RUN` | Run the declared checks again | optional repeatable `--cmd CMD` |
@@ -68,6 +69,16 @@ agent never dispatches further.
 
 `clean` refuses a run that has no verdict yet unless it is given one. The verdict is the price of
 cleaning up.
+
+`clean RUN --unreviewed --note WHY` is for a run nobody will review. It records no verdict and
+writes no routing-log line, so the run never counts for or against its engine. Before it removes
+anything it saves the whole change, uncommitted and untracked files included, as `TREE.patch` in
+the run directory and proves on a scratch index that the patch rebuilds the same tree. If it does
+not, nothing is removed. Files Git ignores are not in the patch. The run gains `archived` with
+`tree`, `patch` (null when nothing changed) and `note`, then `cleaned`. `diff RUN` prints the saved
+patch afterwards. It refuses a run that already has a verdict, and `--verdict` or
+`--fixed-by-orchestrator` beside it. The weekly review lists these runs apart from the ones still
+waiting.
 
 ## Project profiles
 

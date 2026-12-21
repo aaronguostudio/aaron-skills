@@ -68,5 +68,21 @@ class RunsTableUsageTest(ReviewReportTest):
         self.assertTrue(row.endswith("| 2.0k [1.0k–3.0k] / 20 [10–30] (n=2) | — |"), row)
 
 
+class UnreviewedRunsTest(ReviewReportTest):
+    """A run still waiting for its review is named apart from one removed without a review."""
+
+    def test_a_run_removed_without_a_review_is_listed_apart_from_one_still_waiting(self):
+        for run_id, extra in (("waiting", {}), ("abandoned", {"cleaned": RECENT, "archived": {"note": "superseded"}}),
+                              ("reviewed", {"verdict": "pass", "cleaned": RECENT})):
+            (self.home / "runs" / run_id).mkdir()
+            (self.home / "runs" / run_id / "meta.json").write_text(json.dumps(
+                {"id": run_id, "engine": "codex", "kind": "code", "started": RECENT, "status": "finished", **extra}))
+        lines = self.report().splitlines()
+        waiting, = [line for line in lines if line.startswith("Not cleaned with a verdict yet:")]
+        removed, = [line for line in lines if line.startswith("Removed without a review")]
+        self.assertEqual((waiting.count("`"), "`waiting`" in waiting), (2, True))
+        self.assertEqual((removed.count("`"), "`abandoned`" in removed), (2, True))
+
+
 if __name__ == "__main__":
     unittest.main()

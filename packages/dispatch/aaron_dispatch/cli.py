@@ -19,6 +19,8 @@ models) or file size: it is stalled only when its last activity is more than abo
     aaron-dispatch apply RUN          # apply the reviewed change to the source checkout
     aaron-dispatch clean RUN --verdict pass|rework|fail|unavailable --note TEXT
                                       # remove the worktree and its branch, log the verdict
+    aaron-dispatch clean RUN --unreviewed --note WHY
+                                      # nobody will review it: save its change as a patch, no verdict
     aaron-dispatch review [--since 7d|YYYY-MM-DD] [--print]
                                       # periodic evidence: runs, verdicts, why, and the Claude and Codex
                                       # sessions that coded or dispatched
@@ -55,7 +57,7 @@ from .rounds import classify, ran_with, run_process
 from .state import (DEFAULT_TIMEOUT, EXIT_RETRY, EXIT_TIMEOUT, GIT_ID, HOME, KINDS, RUNS, SPARSE_ABOVE_BYTES,
                     VERDICTS, WORKTREES, git, json_lines, load_meta, now, orchestrator, orchestrator_session,
                     records, run_dir, save_meta, slugify, stamp_delta, tracked_bytes)
-from .worktree import add_worktree, changes, changed_files, copy_dirty_state, full_diff, patch_bytes, seed_review, snapshot
+from .worktree import add_worktree, archive, changes, changed_files, copy_dirty_state, full_diff, patch_bytes, seed_review, snapshot
 
 adapters.load_plugins()
 
@@ -399,11 +401,11 @@ def cmd_diff(args: argparse.Namespace) -> int:
     meta = load_meta(path)
     if args.json:
         return machine.diff(path, meta)
-    saved = path / "applied.patch"
+    saved = path / ((meta.get("archived") or {}).get("patch") or "applied.patch")
     if meta.get("worktree") and Path(meta["worktree"]).is_dir():
         text = full_diff(meta)
     elif saved.is_file():
-        text = saved.read_text()
+        text = saved.read_text(errors="replace")
     else:
         sys.exit(f"agent-dispatch: no worktree or saved patch for {meta['id']}")
     sys.stdout.write(text)
@@ -440,7 +442,16 @@ def cmd_apply(args: argparse.Namespace) -> int:
 def cmd_clean(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
-    if not meta.get("verdict"):
+    if args.unreviewed:
+        if meta.get("verdict"):
+            sys.exit("agent-dispatch: this run already has a verdict; clean it without --unreviewed")
+        if args.verdict or args.fixed_by_orchestrator or not (args.note or "").strip():
+            sys.exit("agent-dispatch: clean --unreviewed takes only --note: why nobody will review this run. "
+                     "It records no verdict, saves the run's change as a patch and removes the worktree.")
+        saved = archive(meta, path) if Path(meta["worktree"]).is_dir() else dict(tree=None, patch=None)
+        meta["archived"] = dict(saved, note=" ".join(args.note.split()))
+        save_meta(path, meta)
+    elif not meta.get("verdict"):
         if not args.verdict or not (args.note or "").strip():
             sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
                      "what the run got right or wrong, and whether you fixed part of it yourself. "
@@ -571,6 +582,8 @@ def main() -> int:
             p.add_argument("--note", help="one line for the routing log")
             p.add_argument("--fixed-by-orchestrator", action="store_true",
                            help="count one intervention: the orchestrator fixed part of this run")
+            p.add_argument("--unreviewed", action="store_true",
+                           help="remove a run nobody will review: no verdict, its change saved as a patch")
         else:
             p.add_argument("--json", action="store_true")
         p.set_defaults(func=func)

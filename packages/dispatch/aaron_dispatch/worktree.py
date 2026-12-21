@@ -86,6 +86,28 @@ def patch_bytes(meta, tree):
                                     meta["base_sha"], tree])
 
 
+def archive(meta, out):
+    """Save the run's whole change as a patch in its run directory, after proving on a scratch
+    index that the patch rebuilds the same tree. The caller removes the worktree only after this."""
+    tree = snapshot(meta)
+    data = patch_bytes(meta, tree)
+    worktree = Path(meta["worktree"])
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        sh(["git", "read-tree", meta["base_sha"]], cwd=worktree, env=env)
+        if data:
+            subprocess.run(["git", "apply", "--cached", "--binary", "-"], cwd=worktree, env=env, input=data,
+                           capture_output=True)
+        rebuilt = sh(["git", "write-tree"], cwd=worktree, env=env).stdout.strip()
+    if rebuilt != tree:
+        sys.exit("agent-dispatch: the saved patch does not rebuild the run's tree; nothing removed")
+    if not data:
+        return dict(tree=tree, patch=None)
+    patch = out / f"{tree}.patch"
+    patch.write_bytes(data)
+    return dict(tree=tree, patch=patch.name)
+
+
 def changes(meta, tree, base=None):
     raw = git(Path(meta["worktree"]), "diff", "--no-renames", "--name-status", "-z",
               base or meta["base_sha"], tree).split("\0")

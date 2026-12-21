@@ -3,7 +3,9 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 
+import contract
 from test_engine import DispatchBase
 from test_plugins import DONE
 
@@ -202,6 +204,59 @@ class Features(DispatchBase):
         self.start("claude", "--allow-unreviewed", name="override")
         os.environ["AARON_DISPATCH_MAX_UNREVIEWED"] = "1"
         self.start("claude", name="boundary")
+
+    def changed_run(self, name):
+        m = self.start("claude", name=name)
+        worktree = Path(m["worktree"])
+        (worktree / "tracked").write_text("changed by the agent\n")
+        (worktree / "new.bin").write_bytes(bytes(range(256)))
+        return m, worktree
+
+    def test_an_unreviewed_clean_keeps_the_work_as_a_patch_and_records_no_verdict(self):
+        m, worktree = self.changed_run("abandoned")
+        for options in (("--unreviewed",), ("--unreviewed", "--note", " "),
+                        ("--unreviewed", "--note", "why", "--verdict", "pass"),
+                        ("--unreviewed", "--note", "why", "--fixed-by-orchestrator")):
+            with self.subTest(options=options):
+                self.cli("clean", m["id"], *options, expected=1)
+                self.assertTrue(worktree.is_dir())
+                self.assertEqual(list(self.out.glob("*.patch")), [])
+        self.cli("clean", m["id"], "--unreviewed", "--note", "superseded by a  later run")
+        meta = self.meta()
+        self.assertFalse(worktree.exists())
+        self.assertEqual(self.git(self.repo, "branch", "--list", "dispatch/*"), "")
+        self.assertNotIn("verdict", meta)
+        self.assertTrue(meta["cleaned"])
+        self.assertEqual(meta["archived"]["note"], "superseded by a later run")
+        self.assertFalse((self.state / "routing-log.md").exists())
+        patch_file = self.out / meta["archived"]["patch"]
+        self.git(self.repo, "apply", patch_file)  # the source checkout still sits on the run's base
+        self.assertEqual((self.repo / "tracked").read_text(), "changed by the agent\n")
+        self.assertEqual((self.repo / "new.bin").read_bytes(), bytes(range(256)))
+        self.assertIn("+changed by the agent", self.cli("diff", m["id"]))
+        self.assertEqual(contract.validate_run_record(meta), [])
+
+    def test_an_unreviewed_clean_removes_nothing_when_the_patch_cannot_rebuild_the_work(self):
+        m, worktree = self.changed_run("unsafe")
+        module = self.dispatch["archive"].__globals__
+        real = module["patch_bytes"]
+        with patch.dict(module, patch_bytes=lambda meta, tree: real(meta, tree).replace(b"+changed by", b"+altered by")):
+            text = self.cli("clean", m["id"], "--unreviewed", "--note", "why", expected=1)
+        self.assertIn("nothing removed", text)
+        self.assertTrue(worktree.is_dir())
+        self.assertEqual((worktree / "tracked").read_text(), "changed by the agent\n")
+        self.assertEqual(list(self.out.glob("*.patch")), [])
+        self.assertNotIn("cleaned", self.meta())
+        self.assertIn("dispatch/", self.git(self.repo, "branch", "--list", "dispatch/*"))
+
+    def test_an_unreviewed_clean_of_an_untouched_run_saves_no_patch_and_refuses_a_reviewed_one(self):
+        m = self.start("claude", name="empty")
+        self.cli("clean", m["id"], "--unreviewed", "--note", "report only")
+        self.assertIsNone(self.meta()["archived"]["patch"])
+        self.assertEqual(list(self.out.glob("*.patch")), [])
+        m = self.start("claude", name="reviewed")
+        self.cli("clean", m["id"], "--verdict", "pass", "--note", "ok")
+        self.assertIn("already has a verdict", self.cli("clean", m["id"], "--unreviewed", "--note", "why", expected=1))
 
     def test_clean_env_and_conflicts(self):
         for opts in [("--full-access",), ("--test-needs", "host")]:
