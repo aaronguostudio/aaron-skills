@@ -55,3 +55,13 @@ or [MLX Audio](https://github.com/Blaizzy/mlx-audio) and their dependencies
 separately. Local setup may also use [uv](https://github.com/astral-sh/uv)
 to provision a private Python interpreter. These downloads retain their own
 licenses. No model weights or interpreters are bundled.
+
+### Dispatch monitor typefaces
+
+The dispatch monitor serves four typefaces from `packages/dispatch/aaron_dispatch/monitor/fonts/`,
+each as the Latin and Latin Extended subsets distributed by Google Fonts:
+[Bricolage Grotesque](https://github.com/ateliertriay/bricolage),
+[Instrument Sans](https://github.com/Instrument/instrument-sans),
+[Instrument Serif](https://github.com/Instrument/instrument-serif) and
+[Sora](https://github.com/sora-xor/sora-font). Each is under the SIL Open Font License 1.1, and its
+licence text with the copyright notice is beside the font files as `OFL-*.txt`.

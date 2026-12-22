@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aaron UI"
+  short_description: "Open the dashboard of your agent runs"
+  default_prompt: "Use $aaron-ui to open the dashboard of my agent runs."
