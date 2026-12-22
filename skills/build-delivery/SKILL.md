@@ -82,6 +82,8 @@ Read only the references applicable to the current work:
   inspection in the requested reading or export format.
 - [Templates and generators](references/templates-automation.md): subsequent
   inputs, output replacement or version retention, and a usable repeat-run path.
+- [Handing part of a build to another agent](references/handing-off.md): the
+  brief, the checks that run before and after, and review of returned work.
 
 **Express the user's taste in the artifact.** Use supplied examples and existing
 work to infer specific choices about density, hierarchy, tone, imagery and
