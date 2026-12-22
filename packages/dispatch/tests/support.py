@@ -14,6 +14,10 @@ LAUNCHER = PACKAGE / "bin" / "aaron-dispatch"
 ENGINE_MODULES = ("state", "brief", "worktree", "adapters", "adapters.claude", "adapters.codex", "rounds",
                   "metrics", "cli")
 RETRO_MODULES = ("retro_claude", "retro_engines", "retro")
+# On the path as soon as this module is imported, so a suite started from any folder finds the
+# package and contract.py beside it.
+if str(PACKAGE) not in sys.path:
+    sys.path.insert(0, str(PACKAGE))
 
 
 def _import(name: str):

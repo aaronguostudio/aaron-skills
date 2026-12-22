@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import support  # noqa: F401  puts packages/dispatch on the path: contract.py lives there
 import contract
 from test_engine import DispatchBase
 from test_plugins import DONE
