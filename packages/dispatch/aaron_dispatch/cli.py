@@ -13,6 +13,10 @@ models) or file size: it is stalled only when its last activity is more than abo
                        [--setup CMD] [--setup-timeout SECONDS]
                        [--sparse DIR ...]   # only check out these directories (huge repos)
     aaron-dispatch followup RUN --brief FILE [--timeout SECONDS] [--premise TEXT]  (required from the 3rd)
+    aaron-dispatch followup RUN --resume
+                                      # carry on a round that a limit, an outage or a timeout cut off
+    aaron-dispatch run --continue RUN --engine NAME --kind KIND --why TEXT [--brief FILE]
+                                      # another engine takes the unfinished work over, in a new run
     aaron-dispatch list
     aaron-dispatch status RUN
     aaron-dispatch diff RUN
@@ -32,7 +36,8 @@ the directories AARON_DISPATCH_PLUGINS names (os.pathsep separated), otherwise i
 ~/.config/aaron-skills/dispatch/plugins. The same command also answers to the name agent-dispatch.
 
 Exit codes for run and followup: 0 finished, 75 rate limited or unavailable, 124 engine timeout,
-1 setup or other failure. On 75, try another engine.
+1 setup or other failure. On 75 the work so far is kept: resume it or hand it to another engine, as
+the output says. What each engine last said of its usage windows is kept in limits.json (limits.py).
 Runs live in ~/.agent-dispatch (override with AARON_DISPATCH_HOME, or AGENT_DISPATCH_HOME).
 Engines run with AGENT_DISPATCH_RUN set; run and followup refuse inside one, so a dispatched engine
 never dispatches further. The contract is docs/dispatch-contract.md.
@@ -49,7 +54,7 @@ import time
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from . import adapters, checks, machine, preflight, profiles, retro, review
+from . import adapters, checks, limits, machine, preflight, profiles, retro, review
 from .adapters import codex, claude  # noqa: F401  (each registers its engine)
 from .brief import contract, scope_line
 from .metrics import log_verdict, refresh_metrics, settings_label
@@ -72,8 +77,8 @@ def run_setup(out: Path, meta: dict, timeout: int) -> bool:
         meta["setup_exit"] = EXIT_TIMEOUT if code is None else code
         if code is None:
             print(f"setup timed out after {timeout} seconds", file=output)
-        if code == 0 and meta.get("reviews_run"):
-            save_meta(out, meta)
+        if code == 0 and (meta.get("reviews_run") or meta.get("continues_run")):
+            save_meta(out, meta)  # the base is the first run's: the work brought along stays uncommitted
             return True
         if code == 0:
             try:
@@ -99,8 +104,44 @@ def setup_failed(out, meta, reason):
     return False
 
 
+RESUME = ("Your last turn was cut off before it finished ({why}). What you had already done is kept, but the "
+          "step you were on may be half done: check its state, redo it if needed, then carry on with the task "
+          "you were given until it is finished.")
+
+
+def next_steps(meta: dict, status: str) -> str:
+    """What the supervisor can do after a round its engine could not finish: a limit or an outage
+    (exit 75), or the round's own timeout (exit 124)."""
+    engine, run = meta["engine"], meta["id"]
+    if not meta.get("session"):
+        return (f"{engine} is unavailable right now: don't retry it. Pick the next best fit (another engine or "
+                "yourself), then clean this run with --verdict unavailable.")
+    count = len(changes(meta, snapshot(meta)))
+    hit = limits.used_up(adapters.get(engine).limit_key(meta))
+    until = (f": its {limits.label(hit[0])} window resets at {limits.clock(hit[1]['resets_at'])}"
+             if hit and hit[1].get("resets_at") else "")
+    when = ("; give it the time it needs with --timeout SECONDS" if status == "timeout" else
+            f", once {engine} can work again{until}")
+    steps = [f"{engine} stopped before it finished ({status}), and what it did is kept: {count} changed "
+             f"file{'' if count == 1 else 's'} in the worktree, and session {meta['session']}. Don't start "
+             "over. Choose:",
+             f"  followup {run} --resume",
+             f"      the same session carries on where it stopped{when}"]
+    if meta.get("kind") != "review":
+        steps += [f"  run --continue {run} --engine OTHER --kind {meta.get('kind') or 'code'} --why ...",
+                  "      another engine takes over the worktree now, with a handoff brief written for it"]
+    return "\n".join([*steps, f"  clean {run} --verdict unavailable --note ...",
+                      "      only if nothing here is worth keeping"])
+
+
+def working_on(key: str) -> int:
+    """How many runs are working on the usage windows of key right now."""
+    return sum(1 for m in records() if m.get("status") == "running"
+               and adapters.get(m.get("engine", "")).limit_key(m) == key)
+
+
 def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None = None,
-               clarification: bool = False) -> int:
+               clarification: bool = False, extra: dict | None = None) -> int:
     started = now()
     adapter = adapters.get(meta["engine"])
     prefix = f"followup-{followup}." if followup else ""
@@ -130,6 +171,9 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
 
     stderr_text = stderr_log.read_text(errors="replace")
     errors, session = adapter.finalize(rnd, code)
+    if isinstance(rnd.record.get("limits"), dict):
+        limits.keep(adapter.limit_key(meta), rnd.record["limits"])
+        rnd.notes.append("usage: " + limits.line(rnd.record["limits"]))
     if meta.get("kind") == "review":
         changed = ([c["path"] for c in changes(meta, snapshot(meta), before)] if before
                    else changed_files(Path(meta["worktree"])))
@@ -149,6 +193,7 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
         record.update(early)
         if clarification:
             record["clarification"] = True
+        record.update(extra or {})
         record.update(rnd.record)
         meta.setdefault("followups", []).append(record)
     else:
@@ -169,9 +214,8 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
     if status != "finished":
         print("---- errors ----\n" + ("\n".join(errors) or stderr_text[-1500:]))
     adapters.call("round_end", meta, status, "\n".join([*errors, stderr_text]), ended)
-    if exit_code == EXIT_RETRY:
-        print(f"---- next ----\n{meta['engine']} is unavailable right now: don't retry it. Pick the next "
-              "best fit (another engine or yourself), then clean this run with --verdict unavailable."
+    if exit_code == EXIT_RETRY or (status == "timeout" and meta.get("session")):
+        print("---- next ----\n" + next_steps(meta, status)
               + "".join(filter(None, adapters.call("next_hint", meta, status))))
     return exit_code
 
@@ -209,6 +253,10 @@ def create_run(args):
     if not args.allow_unreviewed:
         profiles.hygiene()
     builder = profiles.review_target(args) if args.of else None
+    previous = profiles.continue_target(args) if args.continues else None
+    if not args.brief and not previous:
+        sys.exit("agent-dispatch: run needs --brief FILE (only a run that takes another over, --continue RUN, "
+                 "can do without one)")
     args.repo = args.repo or "."
     fields: dict = {}
     for added in adapters.call("before_run", args):
@@ -218,7 +266,8 @@ def create_run(args):
                  "instead of dispatching it to another copy of yourself.")
     adapter = adapters.get(args.engine)
     adapter.prepare(args)
-    if reason := adapter.unavailable(args.model):
+    limit_key = adapter.limit_key({"engine": args.engine, "model": args.model, **fields})
+    if reason := adapter.unavailable(args.model) or limits.refusal(limit_key, args.engine):
         print(f"status unavailable\n---- errors ----\n{reason}\n---- next ----\n{args.engine} cannot run "
               "now: pick the next best fit (another engine or yourself).", flush=True)
         return EXIT_RETRY
@@ -227,11 +276,15 @@ def create_run(args):
     fields.update(profiles.configure(args, repo))
     if builder:
         fields["reviews_run"] = builder["id"]
+    if previous:
+        fields["continues_run"] = previous["id"]
     if not args.sparse and (size := tracked_bytes(repo, args.base or "HEAD")) > SPARSE_ABOVE_BYTES:
         sys.exit(f"agent-dispatch: {repo.name} tracks {size / 1e9:.1f} GB at {args.base or 'HEAD'}; pass "
                  "--sparse with the directories the task's code and tests depend on")
-    brief = Path(args.brief).read_text()
-    for added in adapters.call("before_create", args, repo, brief):
+    brief = Path(args.brief).read_text() if args.brief else ""
+    # What the hooks and the brief scan read: for a run that takes another over, the task it inherits too.
+    task = f"{profiles.task_text(previous)}\n\n{brief}" if previous else brief
+    for added in adapters.call("before_create", args, repo, task):
         fields.update(added or {})
     title = (brief.splitlines() or ["task"])[0]
     run_id = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{slugify(args.name or ('task' if preflight.secrets(title) else title))}"
@@ -265,7 +318,8 @@ def create_run(args):
         **fields,
     }
     # Every run is scanned; a brief with nothing to report leaves no trace on the record.
-    warnings = list(preflight.warnings(repo, base_sha, brief, args.kind == "code" and not meta.get("checks")))
+    warnings = list(preflight.warnings(repo, base_sha, task, args.kind == "code" and not meta.get("checks")))
+    warnings += limits.warnings(limit_key, args.engine, working_on(limit_key))
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     if warnings:
@@ -280,19 +334,22 @@ def create_run(args):
     save_meta(out, meta)
     if builder:
         brief = profiles.review_brief(builder, meta, brief)
+    if previous:
+        brief = profiles.handoff_brief(previous, meta, brief)
     prompt = contract(meta) + brief
     (out / "brief.md").write_text(prompt)
+    (out / "task.md").write_text(brief)  # without the contract and the baseline: what a handoff passes on
 
     print(f"run {run_id}\nworktree {worktree}\nlog {out}" + adapter.header(meta), flush=True)
-    return out, meta, brief, builder
+    return out, meta, brief, builder or previous
 
 
-def start_round(args, out, meta, brief, builder):
-    if builder:
+def start_round(args, out, meta, brief, earlier):
+    if earlier:  # the run under review, or the run this one takes over: its work comes along uncommitted
         try:
-            seed_review(builder, Path(meta["worktree"]))
+            seed_review(earlier, Path(meta["worktree"]))
         except subprocess.CalledProcessError:
-            setup_failed(out, meta, "could not apply the builder's patch for review")
+            setup_failed(out, meta, f"could not bring the work of {earlier['id']} into the worktree")
             return 1
     if args.setup is not None and not run_setup(out, meta, args.setup_timeout):
         return 1
@@ -320,29 +377,50 @@ def cmd_followup(args: argparse.Namespace) -> int:
         sys.exit("agent-dispatch: run is still running")
     if not meta.get("session"):
         sys.exit("agent-dispatch: run has no session id")
-    if reason := adapters.get(meta["engine"]).unavailable(meta.get("model"), meta):
+    if not args.brief and not args.resume:
+        sys.exit("agent-dispatch: followup needs --brief FILE, or --resume to carry on a round that was cut off")
+    if args.resume and meta["status"] == "finished":
+        sys.exit("agent-dispatch: the last round finished, so there is nothing to resume: send a brief "
+                 "(--brief FILE)")
+    rounds = [item for item in meta.get("followups", []) if isinstance(item, dict)]
+    stopped = (rounds[-1] if rounds else meta).get("errors") or []
+    why = meta["status"] + "".join(f": {line.strip()}" for line in str(stopped[0]).splitlines()[:1]) if stopped \
+        else meta["status"]
+    fields: dict = {}
+    for added in adapters.call("before_followup", args, meta):
+        fields.update(added or {})
+    meta.update(fields)  # kept only once the round is created below
+    adapter = adapters.get(meta["engine"])
+    limit_key = adapter.limit_key(meta)
+    if reason := adapter.unavailable(meta.get("model"), meta) or limits.refusal(limit_key, meta["engine"]):
         print(f"status unavailable\n---- errors ----\n{reason}\n---- next ----\nwait until it clears, "
               "or finish the work another way.", flush=True)
         return EXIT_RETRY
 
     n = len(meta.get("followups", [])) + 1
-    if n >= 3 and not args.premise:
+    # A round that only resumed a cut-off one was not a fix that failed.
+    if not args.resume and sum(not item.get("resume") for item in rounds) >= 2 and not args.premise:
         sys.exit(f"agent-dispatch: follow-up {n} needs --premise. Two rounds have not fixed it: write "
                  "the assumption the fixes share as one sentence, test it directly, then pass it "
                  "(or re-brief / do it yourself)")
-    brief = Path(args.brief).read_text()
-    if args.premise:
-        brief = f"Checked premise: {args.premise}\n\n{brief}"
+    parts = [RESUME.format(why=why)] if args.resume else []
+    if args.brief:
+        brief = Path(args.brief).read_text()
+        parts.append(f"Checked premise: {args.premise}\n\n{brief}" if args.premise else brief)
     try:
         with (out / f"followup-{n}.md").open("x") as prompt:
             prompt.write(f"{scope_line(meta)} Keep the original contract: no commits, "
                          "pushes, or publishing. Finish with the three-part report (files changed, "
-                         "checks and results with each claim's evidence level, unfinished work).\n\n" + brief)
+                         "checks and results with each claim's evidence level, unfinished work).\n\n"
+                         + "\n\n".join(parts))
     except FileExistsError:
         sys.exit(f"agent-dispatch: follow-up {n} has already started")
+    for warning in limits.warnings(limit_key, meta["engine"], working_on(limit_key)):
+        print(f"warning: {warning}", file=sys.stderr)
     meta.update(status="running", pid=os.getpid())
     save_meta(out, meta)
-    return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification)
+    return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification,
+                      extra={**fields, **({"resume": True} if args.resume else {})})
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -517,7 +595,12 @@ def main() -> int:
     run.add_argument("--of", metavar="RUN")
     for flag in ("no-profile", "no-baseline", "allow-unreviewed", "same-vendor", "json", "clean-env"):
         run.add_argument("--" + flag, action="store_true")
-    run.add_argument("--brief", required=True, help="file holding the task brief")
+    run.add_argument("--brief", help="file holding the task brief (with --continue: what you add for the handoff)")
+    run.add_argument("--continue", dest="continues", metavar="RUN",
+                     help="take over a run its engine could not finish: this engine starts in a new worktree "
+                          "that holds the work so far, with a brief that says how the first one stopped, what "
+                          "it last wrote and the task it was given. Repository, base, access and checks come "
+                          "from RUN")
     run.add_argument("--why", help="required: why this engine fits this piece (for the weekly review)")
     run.add_argument("--name", help="short slug for the run id")
     run.add_argument("--task", help="free-text task id stored on the run (for example CMW-1440); "
@@ -550,12 +633,16 @@ def main() -> int:
     run.set_defaults(func=cmd_run)
     followup = sub.add_parser("followup", help="resume a run's engine session with a review brief")
     followup.add_argument("run")
-    followup.add_argument("--brief", required=True, help="file holding the follow-up brief")
+    followup.add_argument("--brief", help="file holding the follow-up brief")
+    followup.add_argument("--resume", action="store_true",
+                          help="carry on a round that a limit, an outage, a timeout or a stop cut off, in the "
+                               "same session; needs no brief, and is not counted as a correction")
     followup.add_argument("--timeout", type=int, help="seconds (default 3600, unless the engine's adapter sets another)")
     followup.add_argument("--premise", help="required from the third follow-up on: the shared "
                           "assumption behind the failed rounds, and how you tested it")
     followup.add_argument("--clarification", action="store_true",
                           help="this follow-up answers a question: an intervention, not a correction")
+    adapters.call("followup_options", followup)
     followup.set_defaults(func=cmd_followup)
     listing = sub.add_parser("list")
     listing.add_argument("--json", action="store_true")

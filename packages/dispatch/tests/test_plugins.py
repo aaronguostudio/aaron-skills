@@ -244,7 +244,8 @@ class PluginTest(DispatchBase):
         meta = self.start("spare", name="taken", expected=75)
         self.assertEqual(meta["status"], "unavailable")
         said = "\n".join(line for line in self.output.splitlines() if not line.startswith("warning: "))
-        self.assertTrue(said.rstrip().endswith("--verdict unavailable. The spare seat frees up at noon."), self.output)
+        self.assertIn(f"followup {meta['id']} --resume", said)
+        self.assertTrue(said.rstrip().endswith("worth keeping The spare seat frees up at noon."), self.output)
         self.assertEqual(self.trace()[-1], "round_end spare unavailable True")
         # The same words from a built-in engine are an ordinary failure: the pattern is the adapter's own.
         self.assertEqual(self.start("claude", name="plain", expected=1)["status"], "failed")

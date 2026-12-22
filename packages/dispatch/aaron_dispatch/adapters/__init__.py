@@ -15,6 +15,9 @@ import and is not loaded itself. A plugin registers adapters, and functions for 
                                       its own kind; the dict is added to the run record
     dispatch_start()                  a run is about to be created: the engine is known and available
     before_create(args, repo, brief)  as before_run, once the repository and the brief text are known
+    followup_options(parser)          add options to `followup`
+    before_followup(args, meta) -> dict   refuse (sys.exit) or adjust a follow-up before its round is
+                                      created; the dict is added to the run record and to the round's own
     round_end(meta, status, diagnostics, ended)   a round of any engine ended
     next_hint(meta, status) -> str    text added to the "---- next ----" hint of an unavailable engine
     review_section(home, since) -> list[str]      lines for the review report, after its runs section
@@ -33,7 +36,8 @@ class Round(SimpleNamespace):
     prompt, final and events (paths), session (the id to resume, or None) and timeout (seconds, set once
     begin returned). The adapter may set default_timeout and prompt in begin, and add to record (fields
     stored with the round: on the run record in the first round, on the follow-up's record after) and
-    notes (lines printed under the status line). It may keep attributes of its own here."""
+    notes (lines printed under the status line). A `limits` field in record is the round's reading of
+    the engine's usage windows (see limits.py). It may keep attributes of its own here."""
 
 
 class Adapter:
@@ -95,10 +99,21 @@ class Adapter:
         """Text for the routing-log line: after the measurements, and after the model and effort."""
         return "", ""
 
+    def limit_key(self, meta: dict) -> str:
+        """What the usage windows a round reports belong to (see limits.py): the engine, unless runs of
+        one engine draw on separate allowances, such as two accounts."""
+        return meta["engine"]
+
+    def said(self, events: Path) -> list[str]:
+        """What the agent wrote to its supervisor during one round, oldest first. A handoff to another
+        engine quotes the last of it."""
+        return []
+
 
 ADAPTERS: dict[str, Adapter] = {}
 HOOKS: dict[str, list] = {name: [] for name in (
-    "run_options", "before_run", "dispatch_start", "before_create", "round_end", "next_hint", "review_section")}
+    "run_options", "before_run", "dispatch_start", "before_create", "followup_options", "before_followup",
+    "round_end", "next_hint", "review_section")}
 PLUGINS: list = []  # the plugin modules that were loaded
 
 

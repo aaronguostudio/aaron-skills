@@ -55,7 +55,8 @@ def refresh_metrics(out: Path, meta: dict) -> None:
         if item.get("ended"):
             ended = item["ended"]
     fixed = bool(meta.get("fixed_by_orchestrator"))
-    corrections = sum(not item.get("clarification") for item in followups)
+    # A round that only resumed a cut-off one is an intervention, not a correction of the engine's work.
+    corrections = sum(not item.get("clarification") and not item.get("resume") for item in followups)
     meta["metrics"] = {
         "elapsed_seconds": stamp_delta(meta.get("started"), ended),
         "interventions": len(followups) + (1 if fixed else 0),
@@ -80,7 +81,8 @@ def metrics_suffix(meta: dict) -> str:
             f"elapsed={elapsed_label}, delivery={delivery_label}, interventions={metrics['interventions']}, "
             f"rework={mark}, corrections={rework['followup_corrections']}, "
             f"supervisor_fix={bool(meta.get('fixed_by_orchestrator'))}"
-            + measured + usage_suffix(meta) + settings_suffix(meta) + ran_as + checks_suffix(meta))
+            + measured + usage_suffix(meta) + settings_suffix(meta) + ran_as + checks_suffix(meta)
+            + (f", continues={meta['continues_run']}" if meta.get("continues_run") else ""))
 
 
 def settings_values(settings: dict) -> tuple[str, str]:

@@ -22,7 +22,7 @@ named by `AARON_DISPATCH_PLUGINS` (separated like `PATH`), otherwise in
 `~/.config/aaron-skills/dispatch/plugins`. With no plugin the engine works with the two built-in
 engines, and asking for another names the engines there are and where plugins go. The interface is
 described at the top of `packages/dispatch/aaron_dispatch/adapters/__init__.py`: an adapter class for
-an engine, and functions for seven hook points.
+an engine, and functions for nine hook points.
 
 The state directory, `<state>` below, is `~/.agent-dispatch`. `AARON_DISPATCH_HOME` names another;
 `AGENT_DISPATCH_HOME` is read when that is not set.
@@ -41,18 +41,54 @@ A run is one brief given to one engine against one commit of one repository.
    engine there. The source checkout is not touched.
 2. The supervisor reads `status` and `diff`.
 3. `followup` resumes the same engine session with a further brief. Rounds are numbered from 1.
+   `followup --resume` does so without a brief, to carry on a round that was cut off.
 4. `apply` applies the reviewed change to the source checkout. It never commits or pushes.
 5. `clean` records a verdict and a note, appends one line to the routing log and removes the
    worktree and the branch. The run directory stays.
 
 A run that was refused creates nothing: no run directory, no worktree, no branch.
 
+### A round that was cut off
+
+An engine can stop in the middle of a round: a usage limit, an outage, a timeout or a `stop`. The
+run keeps what the round did. The worktree holds the files it changed, the record holds the
+session, and the events file holds what it wrote. `run` and `followup` then return 75 (124 for a
+timeout) and print the ways to go on:
+
+- `followup RUN --resume` carries on in the same session, once the engine can work again. The
+  engine is told the round was cut off and that the step it was on may be half done. The round is
+  an intervention in the metrics, not a correction, and does not count towards `--premise`.
+- `run --continue RUN --engine OTHER --kind KIND --why TEXT` starts a second run in which another
+  engine takes the work over. Its worktree starts at the first run's base with the first run's
+  change applied and uncommitted, so its `diff` and `apply` cover the whole change. Its brief is
+  written by dispatch: how the first engine stopped, the files it changed, the last three things it
+  wrote, the task and every later instruction it was given, then the text of `--brief` if there is
+  one. Repository, base, task id, access flags, setup and checks come from the first run; `--repo`,
+  `--base`, `--with-dirty` and `--of` are refused. A review is not taken over: start it again with
+  `--of`. The first run stays, to be given its own verdict.
+- `clean RUN --verdict unavailable` remains for a run with nothing worth keeping.
+
+### Usage windows
+
+An adapter may read how much of each of its engine's usage windows is used and put the reading on
+the round as `limits`. The newest reading per engine is kept in `<state>/limits.json`. A plugin can
+keep separate readings for runs of one engine that draw on separate allowances (`limit_key`).
+
+- While a window is used up (the engine rejected a request and named a reset time still ahead),
+  `run` and `followup` are refused with 75 before anything is created.
+- When a window was at least 80% used, the next `run` prints a warning, stores it under
+  `preflight.warnings`, and says how many runs are working on the same window.
+  `AARON_DISPATCH_LIMIT_WARN` moves the line (`0.6` for 60%).
+- A reading stops counting when its window resets. `AARON_DISPATCH_IGNORE_LIMITS=1` ignores the
+  readings, for one that is known to be wrong.
+
 ## Commands
 
 | Command | Does | Needs |
 | --- | --- | --- |
 | `run` | Start a run | `--engine`, `--kind`, `--brief FILE`, `--why TEXT`; optional `--repo`, `--name`, `--task`, `--base`, `--model`, `--effort`, `--timeout`, `--setup`, `--test-needs` |
-| `followup RUN` | Another round in the same session | `--brief FILE` |
+| `run --continue RUN` | Start a run that takes over the unfinished work of RUN | `--engine`, `--kind` (the same as RUN's), `--why TEXT`; optional `--brief FILE` |
+| `followup RUN` | Another round in the same session | `--brief FILE`, or `--resume` for a round that was cut off |
 | `status RUN` | Print the run record as JSON, then a summary of the change | |
 | `diff RUN` | Print the change as a patch | |
 | `apply RUN` | Apply the change to the source checkout | optional `--to`, `--expect-tree HASH` |
@@ -187,7 +223,7 @@ full access and host test needs, including profile defaults. The agent inherits 
 | --- | --- | --- |
 | `finished` | 0 | The engine exited cleanly and reported no error |
 | `failed`, `setup_failed` | 1 | The engine or the setup command failed |
-| `rate_limited`, `unavailable` | 75 | The engine cannot work right now: do not retry it, use another |
+| `rate_limited`, `unavailable` | 75 | The engine cannot work right now. What the round did is kept: resume it later or hand it to another engine |
 | `stopped` | 1 | A dispatcher stopped the agent on request |
 | `timeout` | 124 | The round ran out of time; its session is kept for a follow-up |
 
@@ -208,6 +244,7 @@ A reviewed run has one verdict: `pass`, `rework`, `fail` or `unavailable`.
 | --- | --- |
 | `meta.json` | The run record |
 | `brief.md` | The brief exactly as the engine received it |
+| `task.md` | The task alone, without the contract and the baseline: what a handoff passes on |
 | `events.jsonl`, `stderr.log` | The engine's own output for the first round |
 | `final.md` | The engine's final report, when it gave one |
 | `followup-N.md`, `followup-N.events.jsonl`, `followup-N.final.md`, `followup-N.stderr.log` | The same for round N |
@@ -230,7 +267,10 @@ effort the round really ran with, and where each value came from) and `metrics`.
 what the engine reported when it did not finish.
 
 Each follow-up appends an object to `followups` with `n`, `started`, `ended`, `status`,
-`engine_exit` and `errors`. `status` at the top is always the latest round's status;
+`engine_exit` and `errors`, and `resume: true` when it was started with `--resume`. A round whose
+adapter read the engine's usage windows has `limits`: per window `used` (1.0 is all of it),
+`resets_at` (epoch seconds) and `status` (`allowed` or `rejected`). A run started with `--continue`
+has `continues_run`, and the run it took over lists it under `continued_by`. `status` at the top is always the latest round's status;
 `engine_exit` at the top stays the first round's.
 
 `apply` adds `applied` and `applied_to`. `clean` adds `verdict`, `note`, `reviewed_at`,

@@ -64,6 +64,11 @@ checks, so they do not depend on the author's memory. The run record keeps the
 brief, the baseline, every rerun and the verdict; that record is the evidence
 for the handoff note. See the engine's contract for the record's fields.
 
+A worker that stops at a usage limit, an outage or a timeout loses nothing.
+`followup RUN --resume` carries on in its session once it can work again, and
+`run --continue RUN --engine OTHER` gives the worktree and the task to another
+worker. Do not start the piece over.
+
 ## When the work returns
 
 - Read the diff against the brief before reading the worker's report.

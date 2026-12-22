@@ -128,7 +128,16 @@ class Codex(Adapter):
                  if usage["quota_before"] is not None and usage["quota_after"] is not None else "weekly quota not read")
         rnd.notes.append(f"used {token_count(usage['input_tokens'])} tokens in ({token_count(usage['cached_input_tokens'])} "
                          f"cached), {token_count(usage['output_tokens'])} out; {quota}")
+        if usage["quota_after"] is not None:
+            rnd.record["limits"] = {"weekly": {
+                "used": usage["quota_after"] / 100, "resets_at": usage["quota_resets_at"],
+                "status": "rejected" if usage["quota_after"] >= 100 else "allowed"}}
         return codex_errors(rnd.events), codex_thread_id(rnd.events)
+
+    def said(self, events: Path) -> list[str]:
+        return [item["text"].strip() for item in
+                (event.get("item") or {} for event in json_events(events) if event.get("type") == "item.completed")
+                if item.get("type") == "agent_message" and (item.get("text") or "").strip()]
 
     def tool_names(self, item: dict) -> list:
         if item.get("type") != "item.started":

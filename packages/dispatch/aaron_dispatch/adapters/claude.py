@@ -26,6 +26,22 @@ def stream_finalize(events: Path, final: Path, engine: str = "claude") -> tuple[
     return [], session
 
 
+def usage_windows(items: list[dict]) -> dict:
+    """The usage windows Claude Code last reported in a round (its rate_limit_event), as limits.py
+    keeps them. A window it rejected is the limit the round stopped at."""
+    info = next((i["rate_limit_info"] for i in reversed(items)
+                 if i.get("type") == "rate_limit_event" and isinstance(i.get("rate_limit_info"), dict)), None)
+    if not info:
+        return {}
+    unified = info.get("unifiedWindows")
+    if not isinstance(unified, dict):
+        unified = {info["rateLimitType"]: info} if isinstance(info.get("rateLimitType"), str) else {}
+    return {name: {"used": window["utilization"] if isinstance(window.get("utilization"), (int, float)) else None,
+                   "resets_at": window["resetsAt"] if isinstance(window.get("resetsAt"), (int, float)) else None,
+                   "status": "rejected" if window.get("status") == "rejected" else "allowed"}
+            for name, window in unified.items() if isinstance(window, dict)}
+
+
 class Claude(Adapter):
     name = "claude"
 
@@ -46,7 +62,16 @@ class Claude(Adapter):
         return cmd, rnd.prompt.read_text()
 
     def finalize(self, rnd: Round, code: int | None) -> tuple[list[str], str | None]:
+        if windows := usage_windows(json_events(rnd.events)):
+            rnd.record["limits"] = windows
         return stream_finalize(rnd.events, rnd.final, self.name)
+
+    def said(self, events: Path) -> list[str]:
+        # A message Claude Code wrote itself (a limit notice, say) carries an error and is not the agent's.
+        return [part["text"].strip() for item in json_events(events)
+                if item.get("type") == "assistant" and not item.get("error")
+                for part in (item.get("message") or {}).get("content") or []
+                if isinstance(part, dict) and part.get("type") == "text" and (part.get("text") or "").strip()]
 
     def tool_names(self, item: dict) -> list:
         if item.get("type") != "assistant":
