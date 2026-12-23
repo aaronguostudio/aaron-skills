@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "fs";
+import { execFileSync } from "child_process";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { RenderRefusal, detectSyncOffset, insideAny, main, parseArgs, prepare, readScript, repoRoots } from "./render-walkthrough";
 import { SKEW_MS, fixtureSteps, makeFixture } from "./make-fixture";
+import { buildTimeline, masksAt } from "../renderer/src/projects/walkthrough-video/timeline";
 
 function captureFolder(overrides: Record<string, unknown> = {}): string {
   const run = mkdtempSync(join(tmpdir(), "walkthrough-test-"));
@@ -15,6 +17,22 @@ function captureFolder(overrides: Record<string, unknown> = {}): string {
     join(run, "capture.json"),
     JSON.stringify({ version: 1, walk: "w", env: "local", title: "T", startedAt: "2026-10-05T00:00:00Z", viewport: { w: 1440, h: 900 }, status: "passed", ...overrides }),
   );
+  return run;
+}
+
+// A capture whose recording shows a dark splash (1-2 s) that gives way to a light page before the
+// real marker: black from 4.0 s, white at 4.2 s. With sync.tMs 4200 the true offset is 0. One step
+// is recorded at 5000-7000 ms, and a mask is declared for exactly that time.
+function splashRun(syncMs = 4200): string {
+  const run = mkdtempSync(join(tmpdir(), "walkthrough-splash-"));
+  const dark = [[1, 2], [4, 4.2]].map(([from, to]) => `drawbox=x=0:y=0:w=320:h=240:color=black:t=fill:enable='between(t,${from},${to - 0.01})'`).join(",");
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x240:d=9:r=25", "-vf", dark, "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", join(run, "video.webm")]);
+  const step = (id: string, startMs: number, endMs: number) => ({ id, caption: `Step ${id}`, kind: "action", startMs, endMs, clicks: [], shot: null });
+  writeFileSync(join(run, "steps.json"), JSON.stringify([step("open", 5000, 7000), step("result", 7200, 9000)]));
+  writeFileSync(join(run, "capture.json"), JSON.stringify({
+    version: 1, walk: "w", env: "local", title: "T", startedAt: "2026-10-05T00:00:00Z", viewport: { w: 320, h: 240 }, status: "passed",
+    sync: { tMs: syncMs }, masks: [{ box: { x: 10, y: 10, w: 100, h: 40 }, fromMs: 5000, toMs: 7000 }],
+  }));
   return run;
 }
 
@@ -162,6 +180,64 @@ describe("sync flash", () => {
     expect(reasons[1]).toContain('ffprobe completed');
     require('fs').copyFileSync(blank, join(run, 'video.webm'));
     expect(() => prepare(run)).toThrow(/Could not find the recorded sync marker/);
+  }, 30_000);
+
+  test("a dark screen that turns light before the marker is not the marker: the transition the capture logged is", () => {
+    const run = splashRun();
+    expect(Math.abs(detectSyncOffset(join(run, "video.webm"), 4200)!)).toBeLessThanOrEqual(40); // one frame at 25 fps
+    const prepared = prepare(run);
+    expect(prepared.calibrationSource).toBe("sync flash");
+    expect(Math.abs(prepared.calibrationMs)).toBeLessThanOrEqual(40);
+  }, 30_000);
+
+  test("with a dark screen before the marker, a mask still covers the recording time it was declared for", () => {
+    // Per output frame: the recording time on screen, and whether the mask declared for
+    // 5000-7000 ms is drawn. No frame from inside that range may be shown without it.
+    const run = splashRun();
+    const prepared = prepare(run);
+    const { masks } = JSON.parse(readFileSync(join(run, "capture.json"), "utf8"));
+    const timeline = buildTimeline(prepared.steps);
+    const tick = 1000 / timeline.fps;
+    const shown = { masked: [] as number[], bare: [] as number[] };
+    for (const s of timeline.segments) for (let f = s.fromFrame; f < s.fromFrame + s.frames; f++) {
+      const videoMs = Math.round(s.srcStartMs / tick) * tick + (s.freeze ? 0 : (f - s.fromFrame) * tick * s.speed);
+      shown[masksAt(timeline, masks, f, prepared.calibrationMs).length ? "masked" : "bare"].push(Math.round(videoMs));
+    }
+    expect(shown.bare.filter((ms) => ms > 5100 && ms < 6900)).toEqual([]);
+    expect(Math.min(...shown.masked)).toBeGreaterThanOrEqual(4900);
+    expect(Math.min(...shown.masked)).toBeLessThanOrEqual(5100);
+    expect(Math.max(...shown.masked)).toBeGreaterThanOrEqual(6600);
+  }, 30_000);
+
+  test("an offset no real recording has is refused with what was found, and a given offset is still taken", () => {
+    // The marker the capture logged at 7000 ms is not in the recording; its nearest change is 2.8 s away.
+    const run = splashRun(7000);
+    let message = "";
+    try { prepare(run); } catch (error) { message = (error as Error).message; }
+    expect(message).toMatch(/logged its sync marker at 7000 ms/);
+    expect(message).toMatch(/nearest black-to-white change in the recording is at 4[12]\d\d ms/); // 4200, give or take a frame
+    expect(message).toMatch(/1500 ms/);
+    expect(message).toMatch(/--calibration-ms/);
+    expect(prepare(run, undefined, repoRoots(), -2800)).toMatchObject({ calibrationMs: -2800, calibrationSource: "argument" });
+  }, 30_000);
+
+  test("the render manifest records the offset used and where it came from", async () => {
+    const drawsNothing = (async (request: { out: string }) => { writeFileSync(request.out, "not a video"); }) as unknown as Parameters<typeof main>[1];
+    const manifest = async (run: string, ...args: string[]) => {
+      expect(await main([run, ...args], drawsNothing)).toBe(0);
+      const { calibrationMs, calibrationSource } = JSON.parse(readFileSync(join(run, "render-manifest.json"), "utf8"));
+      return { calibrationMs, calibrationSource };
+    };
+    const log = console.log;
+    console.log = () => {};
+    try {
+      const flash = await manifest(splashRun());
+      expect(flash.calibrationSource).toBe("sync flash");
+      expect(Math.abs(flash.calibrationMs)).toBeLessThanOrEqual(40);
+      expect(await manifest(captureFolder({ calibrationMs: -250 }))).toEqual({ calibrationMs: -250, calibrationSource: "capture.json" });
+      expect(await manifest(captureFolder({ calibrationMs: -250 }), "--calibration-ms", "120")).toEqual({ calibrationMs: 120, calibrationSource: "argument" });
+      expect(await manifest(captureFolder())).toEqual({ calibrationMs: 0, calibrationSource: "none" });
+    } finally { console.log = log; }
   }, 30_000);
 
   test("missing ffprobe fails explicitly instead of looking like a missing marker", () => {

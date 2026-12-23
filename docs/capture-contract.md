@@ -122,6 +122,8 @@ Two styles, both in a user-configured ElevenLabs voice (the default profile unle
 - `sync` is optional and recommended. The screencast starts a few hundred ms after the capture's clock, so logged times run ahead of the video.
   - To mark the offset, a capture shows an all-black page, turns it white, and logs that moment as `sync.tMs`.
   - The renderer finds that frame with ffprobe and subtracts the difference from every time.
+  - The application's own start can turn from dark to light too, so of all such changes in the recording the renderer takes the one nearest `sync.tMs`. If even that one is more than 1500 ms away, it refuses to render and asks for a verified `--calibration-ms`: an offset that large means another screen was taken for the marker.
+  - `render-manifest.json` and `--dry-run` record the offset used and where it came from as `calibrationMs` and `calibrationSource`.
 - `calibrationMs` is optional and sets the offset directly. Precedence: `--calibration-ms`, then `calibrationMs`, then `sync`.
 
 ## steps.json
