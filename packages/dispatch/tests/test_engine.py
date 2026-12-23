@@ -1,6 +1,7 @@
 """Exercise the dispatch CLI with throwaway git repositories and recording engine stand-ins."""
 import contextlib
 import datetime as dt
+import fcntl
 import io
 import json
 import os
@@ -118,6 +119,20 @@ class DispatchBase(unittest.TestCase):
 
     def meta(self):
         return json.loads((self.out / "meta.json").read_text())
+
+    @contextlib.contextmanager
+    def in_flight(self, out=None):
+        """A run as it is while its dispatcher works on a round: the record says running and the run's
+        lock is held. A record that says running with nobody holding the lock is closed as stopped."""
+        record = (out or self.out) / "meta.json"
+        before = record.read_text()
+        record.write_text(json.dumps({**json.loads(before), "status": "running"}))
+        with open(record.with_name(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                record.write_text(before)
 
     def reply(self, **kwargs):
         os.environ["REPLY"] = json.dumps(kwargs)
@@ -491,9 +506,11 @@ class DispatchTest(DispatchBase):
 
     def test_diff_and_apply_during_setup(self):
         cli = shlex.join([sys.executable, str(SCRIPT.resolve())])
-        setup = f'touch prepared && {cli} diff "${{PWD##*/}}" && {cli} apply "${{PWD##*/}}"'
-        self.start("codex", "--setup", setup)
-        self.assertEqual((self.out / "setup.log").read_text(), "nothing to apply\n")
+        setup = f'touch prepared && {cli} diff "${{PWD##*/}}" && {{ {cli} apply "${{PWD##*/}}"; echo "apply $?"; }}'
+        meta = self.start("codex", "--setup", setup)
+        # Setup output is not an agent change, and a run whose round has not ended cannot be applied.
+        log = (self.out / "setup.log").read_text()
+        self.assertRegex(log, rf"^agent-dispatch: {meta['id']} is still running; .*\napply 1\n$")
         self.assertFalse((self.repo / "prepared").exists())
 
     def test_setup_failure_and_timeout(self):
@@ -570,12 +587,14 @@ class DispatchTest(DispatchBase):
     def test_followup_refusals(self):
         self.reply(events=[{"type": "thread.started", "thread_id": "first"}], edit="done\n")
         meta = self.start("codex")
-        for field, value, reason in (("session", None, "no session"), ("status", "running", "running"),
+        for field, value, reason in (("session", None, "no session"),
                                      ("worktree", str(self.root / "missing"), "missing")):
             with self.subTest(field=field):
                 (self.out / "meta.json").write_text(json.dumps({**meta, field: value}))
                 self.assertIn(reason, self.cli("followup", meta["id"], "--brief", self.brief, expected=1))
         (self.out / "meta.json").write_text(json.dumps(meta))
+        with self.in_flight():
+            self.assertIn("still running", self.cli("followup", meta["id"], "--brief", self.brief, expected=1))
         for action, reason in (("apply", "applied"), ("clean", "cleaned")):
             self.cli(action, meta["id"], *(("--verdict", "pass", "--note", "ok") if action == "clean" else ()))
             self.assertIn(reason, self.cli("followup", meta["id"], "--brief", self.brief, expected=1))
@@ -604,8 +623,18 @@ class DispatchTest(DispatchBase):
         self.cli("diff", attempted["id"])
         self.assertEqual((self.stdout, self.stderr), (attempted_diff, ""))
 
+        # A change that was never applied is still there after a clean with a verdict.
         unapplied = self.start("codex", name="unapplied")
+        unapplied_diff = self.cli("diff", unapplied["id"])
         self.cli("clean", unapplied["id"], "--verdict", "pass", "--note", "ok")
+        self.cli("diff", unapplied["id"])
+        self.assertEqual((self.stdout, self.stderr), (unapplied_diff, ""))
+
+        # A record from before `clean` kept the change has nothing to show, and says so.
+        record = self.out / "meta.json"
+        older = json.loads(record.read_text())
+        (self.out / older.pop("kept")["patch"]).unlink()
+        record.write_text(json.dumps(older))
         self.cli("diff", unapplied["id"], expected=1)
         self.assertEqual(self.stdout, "")
         self.assertRegex(self.stderr, r"worktree.*patch")

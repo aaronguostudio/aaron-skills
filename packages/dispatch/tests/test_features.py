@@ -152,8 +152,8 @@ class Features(DispatchBase):
     def test_preflight_overlap_and_code_check(self):
         self.brief.write_text("Edit `src/file.py`.")
         first = self.start("claude", name="first")
-        (self.out / "meta.json").write_text(json.dumps(dict(first, status="running")))
-        second = self.start("claude", "--key", "next", name="second")
+        with self.in_flight():
+            second = self.start("claude", "--key", "next", name="second")
         warnings = second["preflight"]["warnings"]
         self.assertTrue(any(first["id"] in w and "src/file.py" in w for w in warnings))
         self.assertIn("no check", self.output.lower())

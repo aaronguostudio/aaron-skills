@@ -51,18 +51,18 @@ import os
 import subprocess
 import sys
 import time
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 
-from . import adapters, checks, limits, machine, preflight, profiles, retro, review
+from . import adapters, checks, limits, machine, preflight, profiles, retro, review, supervise
 from .adapters import codex, claude  # noqa: F401  (each registers its engine)
 from .brief import contract, scope_line
 from .metrics import log_verdict, refresh_metrics, settings_label
 from .rounds import classify, ran_with, run_process
 from .state import (DEFAULT_TIMEOUT, EXIT_RETRY, EXIT_TIMEOUT, GIT_ID, HOME, KINDS, RUNS, SPARSE_ABOVE_BYTES,
                     VERDICTS, WORKTREES, git, json_lines, load_meta, now, orchestrator, orchestrator_session,
-                    records, run_dir, save_meta, slugify, stamp_delta, tracked_bytes)
-from .worktree import add_worktree, archive, changes, changed_files, copy_dirty_state, full_diff, patch_bytes, seed_review, snapshot
+                    records, run_dir, run_lock, save_meta, slugify, stamp_delta, tracked_bytes)
+from .worktree import BASELINES, add_worktree, archive, changes, changed_files, copy_dirty_state, full_diff, patch_bytes, seed_review, snapshot
 
 adapters.load_plugins()
 
@@ -72,7 +72,7 @@ def run_setup(out: Path, meta: dict, timeout: int) -> bool:
     started = time.monotonic()
     log = out / "setup.log"
     with log.open("w") as output:
-        code = run_process(meta["setup"], worktree, timeout, output, output, shell=True)
+        code = run_process(meta["setup"], worktree, timeout, output, output, shell=True, lock=out / ".lock")
         meta["setup_seconds"] = round(time.monotonic() - started, 3)
         meta["setup_exit"] = EXIT_TIMEOUT if code is None else code
         if code is None:
@@ -84,8 +84,7 @@ def run_setup(out: Path, meta: dict, timeout: int) -> bool:
             try:
                 git(worktree, "add", "-A")
                 if git(worktree, "diff", "--cached", "--name-only"):
-                    git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "-m",
-                        "agent-dispatch baseline (setup)")
+                    git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "-m", BASELINES[1])
                 meta["base_sha"] = git(worktree, "rev-parse", "HEAD").strip()
                 save_meta(out, meta)
                 return True
@@ -154,6 +153,16 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
     stop = machine.stop_file(out, meta)
     review_input = meta.get("kind") == "review" and (meta.get("reviews_run") or meta.get("checks"))
     before = snapshot(meta) if review_input else None
+
+    def note(early, timeout):
+        """What this follow-up was started with, for whoever closes the round if this dispatcher dies
+        during it (supervise.close)."""
+        if followup:
+            (out / f"{prefix}fields.json").write_text(json.dumps(
+                {**early, "timeout_seconds": timeout, **({"clarification": True} if clarification else {}),
+                 **(extra or {})}))
+
+    note({}, timeout or DEFAULT_TIMEOUT)
     adapter.begin(rnd)
     early, rnd.record = rnd.record, {}
     if timeout is None:
@@ -161,11 +170,12 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
     rnd.timeout = timeout
     if not followup:
         meta["timeout_seconds"] = timeout
+    note(early, timeout)
     try:
         cmd, stdin_text = adapter.command(rnd)
         with events.open("w") as stdout, stderr_log.open("w") as stderr:
             code = run_process(cmd, Path(meta["worktree"]), timeout, stdout, stderr, stdin_text,
-                               base_env=machine.agent_env(adapter, rnd), stop=stop)
+                               base_env=machine.agent_env(adapter, rnd), stop=stop, lock=out / ".lock")
     finally:
         adapter.end(rnd)
 
@@ -228,24 +238,25 @@ def refuse_nested() -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     refuse_nested()
-    with machine.key_lock(args.key):
-        if args.key is not None:
-            for meta in records():
-                if meta.get("key") == args.key:
-                    return machine.show_run(meta, args.json)
+    with ExitStack() as held:  # the new run's lock, from its first record to the end of its round
+        with machine.key_lock(args.key):
+            if args.key is not None:
+                for meta in records():
+                    if meta.get("key") == args.key:
+                        return machine.show_run(meta, args.json)
+            with redirect_stdout(sys.stderr if args.json else sys.stdout):
+                created = create_run(args, held)
+        if isinstance(created, int):
+            return created
+        out, meta, brief, builder = created
         with redirect_stdout(sys.stderr if args.json else sys.stdout):
-            created = create_run(args)
-    if isinstance(created, int):
-        return created
-    out, meta, brief, builder = created
-    with redirect_stdout(sys.stderr if args.json else sys.stdout):
-        code = start_round(args, out, meta, brief, builder)
-    if args.json:
-        machine.show_run(meta, True)
-    return code
+            code = start_round(args, out, meta, brief, builder)
+        if args.json:
+            machine.show_run(meta, True)
+        return code
 
 
-def create_run(args):
+def create_run(args, held: ExitStack):
     dispatch_started = now()
     if not (args.why or "").strip():
         sys.exit("agent-dispatch: run needs --why: one line on why this engine fits this piece better "
@@ -292,6 +303,8 @@ def create_run(args):
     worktree = WORKTREES / run_id
     branch = f"dispatch/{run_id}"
     out.mkdir(parents=True)
+    held.enter_context(run_lock(out))
+    held.enter_context(supervise.owned(out))  # from the first record on: whatever ends this dispatcher
     WORKTREES.mkdir(parents=True, exist_ok=True)
 
     base_ref = args.base or "HEAD"
@@ -300,18 +313,22 @@ def create_run(args):
     if sparse:
         git(worktree, "sparse-checkout", "set", "--cone", *sparse)
     git(worktree, "checkout", "-q", branch)
+    # The source repository's commit under everything the engine or setup commits for this run. A run
+    # that reviews or continues another starts from that run's base, so it has that run's source.
+    inherited = builder or previous
+    source_sha = inherited.get("source_sha") if inherited else git(worktree, "rev-parse", "HEAD").strip()
     if args.with_dirty:
         copy_dirty_state(repo, worktree, sparse)
         git(worktree, "add", "-A")
-        git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "--allow-empty", "-m",
-            "agent-dispatch baseline (source checkout's uncommitted state)")
+        git(worktree, *GIT_ID, "commit", "-q", "--no-verify", "--allow-empty", "-m", BASELINES[0])
     base_sha = git(worktree, "rev-parse", "HEAD").strip()
 
     meta = {
         "id": run_id, "engine": args.engine, "model": args.model, "effort": args.effort,
         "task": args.task, "kind": args.kind, "why": " ".join(args.why.split()),
         "network": args.network, "full_access": args.full_access, "repo": str(repo), "worktree": str(worktree), "branch": branch,
-        "base_ref": base_ref, "base_sha": base_sha, "with_dirty": args.with_dirty,
+        "base_ref": base_ref, "base_sha": base_sha, **({"source_sha": source_sha} if source_sha else {}),
+        "with_dirty": args.with_dirty,
         "sparse": sparse,
         "started": dispatch_started, "status": "running", "pid": os.getpid(),
         "orchestrator": orchestrator(), "orchestrator_session": orchestrator_session(),
@@ -363,6 +380,11 @@ def start_round(args, out, meta, brief, earlier):
 
 def cmd_followup(args: argparse.Namespace) -> int:
     refuse_nested()
+    with supervise.claim(run_dir(args.run)):
+        return followup_round(args)
+
+
+def followup_round(args: argparse.Namespace) -> int:
     out = run_dir(args.run)
     meta = load_meta(out)
     if meta["engine"] not in adapters.ADAPTERS:
@@ -373,8 +395,6 @@ def cmd_followup(args: argparse.Namespace) -> int:
         sys.exit("agent-dispatch: worktree is missing")
     if meta.get("applied"):
         sys.exit("agent-dispatch: run has already been applied")
-    if meta["status"] == "running":
-        sys.exit("agent-dispatch: run is still running")
     if not meta.get("session"):
         sys.exit("agent-dispatch: run has no session id")
     if not args.brief and not args.resume:
@@ -417,10 +437,11 @@ def cmd_followup(args: argparse.Namespace) -> int:
         sys.exit(f"agent-dispatch: follow-up {n} has already started")
     for warning in limits.warnings(limit_key, meta["engine"], working_on(limit_key)):
         print(f"warning: {warning}", file=sys.stderr)
-    meta.update(status="running", pid=os.getpid())
-    save_meta(out, meta)
-    return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification,
-                      extra={**fields, **({"resume": True} if args.resume else {})})
+    with supervise.owned(out):
+        meta.update(status="running", pid=os.getpid())
+        save_meta(out, meta)
+        return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification,
+                          extra={**fields, **({"resume": True} if args.resume else {})})
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -479,11 +500,21 @@ def cmd_diff(args: argparse.Namespace) -> int:
     meta = load_meta(path)
     if args.json:
         return machine.diff(path, meta)
-    saved = path / ((meta.get("archived") or {}).get("patch") or "applied.patch")
+    # Without the worktree: what was applied if the run was applied, else what `clean` kept.
+    kept = meta.get("archived") or meta.get("kept") or {}
+    saved = path / ("applied.patch" if meta.get("applied") or not kept.get("patch") else kept["patch"])
     if meta.get("worktree") and Path(meta["worktree"]).is_dir():
         text = full_diff(meta)
     elif saved.is_file():
-        text = saved.read_text(errors="replace")
+        # Byte for byte, so that what is printed still applies: text mode would drop carriage returns.
+        data = saved.read_bytes()
+        if raw := getattr(sys.stdout, "buffer", None):
+            sys.stdout.flush()
+            raw.write(data)
+            return 0
+        text = data.decode(errors="replace")
+    elif kept.get("tree"):
+        text = ""  # cleaned with nothing changed
     else:
         sys.exit(f"agent-dispatch: no worktree or saved patch for {meta['id']}")
     sys.stdout.write(text)
@@ -491,6 +522,11 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
 
 def cmd_apply(args: argparse.Namespace) -> int:
+    with supervise.claim(run_dir(args.run)):
+        return apply_change(args)
+
+
+def apply_change(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
     if args.expect_tree is not None:
@@ -518,6 +554,16 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
+    with supervise.claim(run_dir(args.run), final=True):
+        return clean_run(args)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    with supervise.claim(run_dir(args.run)):
+        return checks.cmd_check(args)
+
+
+def clean_run(args: argparse.Namespace) -> int:
     path = run_dir(args.run)
     meta = load_meta(path)
     if args.unreviewed:
@@ -526,14 +572,20 @@ def cmd_clean(args: argparse.Namespace) -> int:
         if args.verdict or args.fixed_by_orchestrator or not (args.note or "").strip():
             sys.exit("agent-dispatch: clean --unreviewed takes only --note: why nobody will review this run. "
                      "It records no verdict, saves the run's change as a patch and removes the worktree.")
-        saved = archive(meta, path) if Path(meta["worktree"]).is_dir() else dict(tree=None, patch=None)
-        meta["archived"] = dict(saved, note=" ".join(args.note.split()))
+    elif not meta.get("verdict") and (not args.verdict or not (args.note or "").strip()):
+        sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
+                 "what the run got right or wrong, and whether you fixed part of it yourself. "
+                 "It goes into the routing log.")
+    # Whatever the verdict, the change outlives the worktree: a run judged rework or fail is the one
+    # someone will want to look at again. Saved and verified before anything is recorded or removed.
+    saved = archive(meta, path)
+    if args.unreviewed:
+        meta["archived"] = dict(saved or dict(tree=None, patch=None), note=" ".join(args.note.split()))
         save_meta(path, meta)
-    elif not meta.get("verdict"):
-        if not args.verdict or not (args.note or "").strip():
-            sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
-                     "what the run got right or wrong, and whether you fixed part of it yourself. "
-                     "It goes into the routing log.")
+    elif saved:
+        meta["kept"] = saved
+        save_meta(path, meta)
+    if not args.unreviewed and not meta.get("verdict"):
         if args.verdict == "pass":
             checks.warn_if_needed(meta)
         if args.fixed_by_orchestrator:
@@ -577,6 +629,7 @@ def engine_name(value: str) -> str:
 
 def main() -> int:
     if sys.argv[1:2] == ["retro"]:
+        supervise.heal()
         return retro.main(sys.argv[2:])
     launched_as = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(prog=launched_as if launched_as == "aaron-dispatch" else "agent-dispatch",
@@ -650,7 +703,7 @@ def main() -> int:
     check = sub.add_parser("check")
     check.add_argument("run")
     check.add_argument("--cmd", dest="extra", action="append", default=[])
-    check.set_defaults(func=checks.cmd_check)
+    check.set_defaults(func=cmd_check)
     stop = sub.add_parser("stop")
     stop.add_argument("run")
     stop.set_defaults(func=machine.cmd_stop)
@@ -685,11 +738,13 @@ def main() -> int:
     review.set_defaults(func=cmd_review)
     sub.add_parser("retro", add_help=False, help="report where one task's effort went (see `retro --help`)")
     args = parser.parse_args()
+    supervise.heal()
     return args.func(args)
 
 
 def entry() -> int:
     """The launcher's entry point: the same file answers to the name run-retro."""
     if Path(sys.argv[0]).name in ("run-retro", "run-retro.py"):
+        supervise.heal()
         return retro.main()
     return main()

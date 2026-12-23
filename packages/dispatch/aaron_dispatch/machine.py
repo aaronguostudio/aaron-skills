@@ -8,7 +8,7 @@ from pathlib import Path
 import contract
 
 from .state import RUNS, load_meta, records, run_dir
-from .worktree import changes, patch_bytes, snapshot
+from .worktree import changes, patch_bytes, snapshot, write_patch
 
 
 def show_run(meta, as_json):
@@ -55,7 +55,7 @@ def listing():
 def diff(path, meta):
     tree = snapshot(meta)
     patch = path / f"{tree}.patch"
-    patch.write_bytes(patch_bytes(meta, tree))
+    write_patch(patch, patch_bytes(meta, tree))
     print(json.dumps(dict(id=meta["id"], tree=tree, files=changes(meta, tree), patch_path=str(patch))))
     return 0
 
