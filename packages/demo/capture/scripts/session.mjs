@@ -147,7 +147,8 @@ const alsoFound = ({ violations = [] }) => (violations.length ? ` Its guard also
 
 // One run: sign in first when there is no state; record; when the recording found the session
 // signed out, delete the state, start the run folder afresh, sign in and record once more. A
-// second signed-out stops. There is no loop.
+// second signed-out stops. There is no loop. Recording again is safe because record() says signed
+// out only for an attempt that cannot have written (cli.mjs); it fails the others itself.
 export async function runWithSession({ stateExists, promptSignIn, record, dropState, resetRunDir, log = console.log }) {
   if (!(await stateExists())) await promptSignIn()
   const first = await record()
