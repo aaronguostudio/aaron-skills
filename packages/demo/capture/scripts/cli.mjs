@@ -85,6 +85,13 @@ const plain = (error) =>
     .replace(/\s+/g, ' ')
     .slice(0, 300)
 
+// The failure of a walk that writes and was found signed out after `steps` had run. The report
+// puts the step it had reached in front of this line.
+const signedOutAfterSteps = (steps) =>
+  `The session was signed out before this step. This walk writes and ${steps.length === 1 ? '1 earlier step' : `${steps.length} earlier steps`} ` +
+  `had run (the last was "${steps.at(-1).id}"), so it may already have written and was not run again. ` +
+  'Check in the application what was written before running the walk again.'
+
 // `path` with its symlinks resolved as far as it exists (the rest is appended as written), so two
 // spellings of one folder compare equal even when the folder is not made yet.
 function realPathOf(path) {
@@ -231,6 +238,9 @@ function offOrigin(url, origin) {
 // then. Signed out means, at the start page and after setup, a page off the app's origin or one
 // isSignedOut calls signed out, and before each step, one isSignedOut calls signed out. A saved
 // session that cannot be read and a browser that will not start are CaptureRefusals.
+// One signed-out attempt is not handed back: a walk that writes, found signed out once a step has
+// run. Running it again would send those steps' writes a second time under one go-ahead, so it is
+// a failed capture (see signedOutAfterSteps), written like any other, and its run folder is kept.
 export async function record({ chromium, config, env, walk, params, runDir, statePath, learnHosts, headed, viewport = VIEWPORT, log = console.log }) {
   let rec = null
   let signedOut = false
@@ -332,18 +342,25 @@ export async function record({ chromium, config, env, walk, params, runDir, stat
       guard.assertClean()
       if (learnHosts) outcome = { status: 'failed', failedStep: null, failure: LEARNING_FAILURE }
     } catch (error) {
-      signedOut = error instanceof SignedOut
+      const foundSignedOut = error instanceof SignedOut
+      // Only an attempt that cannot have written is thrown away and recorded again: a read-only
+      // walk, or one found signed out before its first step ran.
+      const mayHaveWritten = foundSignedOut && walk.writes && rec.steps.length > 0
+      signedOut = foundSignedOut && !mayHaveWritten
       // A violation the guard already holds is the cause, and what the walk threw after it (a
       // navigation that could not resolve, a timeout waiting for a second tab) is only the effect.
       // Its reason names no URL query, and the first one is the one that started it.
-      const violation = signedOut ? undefined : guard.violations[0]
+      const violation = foundSignedOut ? undefined : guard.violations[0]
       outcome = violation
         ? { status: 'failed', failedStep: violation.step, failure: violation.reason }
-        : { status: 'failed', failedStep: error?.step ?? rec.attempting ?? null, failure: plain(error) }
+        : mayHaveWritten
+          ? { status: 'failed', failedStep: rec.attempting, failure: signedOutAfterSteps(rec.steps) }
+          : { status: 'failed', failedStep: error?.step ?? rec.attempting ?? null, failure: plain(error) }
     } finally {
       // Tokens can rotate on use, so the state is saved again whatever the outcome, unless the
       // run found it signed out (that state is deleted). A failed save is said without its cause:
-      // the error could carry a piece of the state.
+      // the error could carry a piece of the state. A write walk stopped after a step is saved
+      // too: if the session did end, the next run finds that at its start page, before any step.
       if (!signedOut)
         await saveState(context, statePath).catch(() =>
           log('Could not save the session again; the next run may ask you to sign in.')

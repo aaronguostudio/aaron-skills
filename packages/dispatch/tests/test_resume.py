@@ -201,8 +201,8 @@ class LimitTest(Base):
     def test_a_run_counts_the_runs_already_working_on_the_same_window(self):
         self.reply(events=worked(0.9, self.soon))
         meta = self.start("claude", name="first")
-        (self.out / "meta.json").write_text(json.dumps({**meta, "status": "running"}))
-        self.start("claude", name="second")
+        with self.in_flight():
+            self.start("claude", name="second")
         self.assertIn("1 other run is working on it now", self.output)
 
     def test_codex_reads_its_window_from_its_session_log(self):
@@ -302,7 +302,8 @@ class HandoffTest(Base):
         self.assertIn("--repo", refuse("--repo", self.repo))
         self.assertIn("--with-dirty", refuse("--with-dirty"))
         self.assertIn("kind", refuse("--kind", "draft"))
-        self.assertIn("still running", refuse(status="running"))
+        with self.in_flight(self.state / "runs" / previous["id"]):
+            self.assertIn("still running", refuse(status="running"))
         self.assertIn("applied", refuse(applied="2026-12-22T10:00:00+00:00"))
         self.assertIn("review", refuse("--kind", "review", kind="review"))
         self.assertIn("worktree is missing", refuse(worktree=str(self.root / "missing")))

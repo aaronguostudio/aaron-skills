@@ -26,7 +26,7 @@ def codex_thread_id(events: Path) -> str | None:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if event.get("type") == "thread.started":
+        if isinstance(event, dict) and event.get("type") == "thread.started":
             return event.get("thread_id")
     return None
 
@@ -133,6 +133,9 @@ class Codex(Adapter):
                 "used": usage["quota_after"] / 100, "resets_at": usage["quota_resets_at"],
                 "status": "rejected" if usage["quota_after"] >= 100 else "allowed"}}
         return codex_errors(rnd.events), codex_thread_id(rnd.events)
+
+    def session(self, events: Path) -> str | None:
+        return codex_thread_id(events)
 
     def said(self, events: Path) -> list[str]:
         return [item["text"].strip() for item in

@@ -13,7 +13,9 @@ executable half and `packages/dispatch/test_contract.py` holds an engine to it.
 
 The engine is `packages/dispatch`: the package `aaron_dispatch` and its launcher
 `packages/dispatch/bin/aaron-dispatch`. It needs Python 3.11 or later, git, and the command line of
-each coding agent it drives. A symlink to the launcher named `agent-dispatch` behaves the same, and
+each coding agent it drives. It runs on macOS and Linux. It locks files with POSIX file locks and
+stops agents by process group, so it does not run on native Windows, and the repository's check
+skips its suites there. A symlink to the launcher named `agent-dispatch` behaves the same, and
 one named `run-retro` goes straight to the `retro` command.
 
 Two engines are built in: `claude` (Claude Code) and `codex` (Codex CLI). Every other engine, and
@@ -68,6 +70,39 @@ timeout) and print the ways to go on:
   `--of`. The first run stays, to be given its own verdict.
 - `clean RUN --verdict unavailable` remains for a run with nothing worth keeping.
 
+The same holds when it is the dispatcher that stops: the `run` or `followup` process was killed,
+crashed, or its session or the machine went away. A dispatcher holds its run's lock
+(`<run>/.lock`) for the whole round, and the operating system releases the lock when the process
+ends, however it ends. A small guard process waits on that lock beside the agent. If the lock
+comes free while the agent still runs, the guard stops what the round started (terminate, then
+kill), because nobody supervises it any more. The round is then closed as
+`stopped`, with `engine_exit` null, the session read from the events file when the engine had
+named one, the last time the round's files changed as `ended`, and an error line that names the
+dispatcher. A dispatcher that is interrupted (Ctrl-C) or fails with an error closes its round this
+way itself before it exits. For one that is killed, the guard does it right away. If the guard is
+gone too (a reboot), the next `agent-dispatch` command of any kind does it before it does anything
+else. From there the three
+ways above apply. A round started before runs had a lock is judged by whether its recorded
+dispatcher process is alive.
+
+The guard can die first, or fail to start. So each process a round starts, setup and the agent
+alike, baseline and `check` commands too, is started in a session of its own and holds a marker
+file in the run directory (`.proc-*`), open for reading and writing, for as long as it or a child
+that inherited it lives. When such a process ends, whatever it left in its process group is ended
+with it: a process meant to outlive its setup, agent or check has to start a session of its own.
+Holding a marker that way is what makes any other process one of the run's, and
+it is the only thing the engine goes by when it stops processes: it signals each process that
+holds one, with that process's group, so that children which closed the marker but stayed in the
+group stop too. Nothing a file names, and no process id kept from earlier, is ever signalled.
+This happens before a dead round is closed, whoever closes it, and before `clean` removes a
+worktree, also for a child that left its group and outlived a finished round or check.
+`followup`, `check` and `apply` leave such a child alone. When something still holds a marker and cannot be found or
+stopped, the round stays `running`, or `clean` refuses, and the command says where to look. What
+cannot be seen is a child that closed the marker and also left the group. A round is
+therefore never closed, and its worktree never removed, while something known to be its own is still
+writing there. A follow-up round closed this way keeps what it was started with (`resume`,
+`clarification`, its timeout), so a round that only resumed still counts as one.
+
 ### Usage windows
 
 An adapter may read how much of each of its engine's usage windows is used and put the reading on
@@ -105,6 +140,36 @@ agent never dispatches further.
 
 `clean` refuses a run that has no verdict yet unless it is given one. The verdict is the price of
 cleaning up.
+
+`followup`, `check`, `apply` and `clean` change a run, so each holds the run's lock while it
+works and refuses a run whose round is still running or that another of these commands is working
+on. Wait for the round, or `stop RUN` first. `status`, `diff` and `list` never wait.
+
+Whatever the verdict, `clean` first saves the whole change, uncommitted and untracked files
+included, as `TREE.patch` in the run directory, proves on a scratch index that the patch rebuilds
+the same tree, and records it as `kept` with `tree` and `patch` (null when nothing changed). If
+the patch does not rebuild the tree, nothing is recorded or removed. Afterwards `diff RUN` prints
+what was applied for a run that was applied, and the kept patch otherwise. A run cleaned before
+this existed has neither and `diff` says so. When the checkout was already removed by hand, what
+was committed on the run's branch is kept the same way before the branch is deleted. The patch is
+written the same whatever the user's Git is configured to show or fix (colours, prefixes, lines of
+context, whitespace), and `diff RUN` prints a kept patch byte for byte.
+
+Two cases need more than that one patch. When the run's base is not the source repository's
+commit (`--with-dirty` brought the source checkout's uncommitted state, setup changed files or
+committed, or the run continues another), the base is a commit that exists only on the run's
+branch, and `clean` deletes that branch. A run records the source repository's commit as
+`source_sha` when it starts. `kept` then has `source_sha` too and, when the two differ in content,
+`base_patch`: apply `base_patch` and then `patch` to `source_sha` to rebuild the change.
+
+And a Git repository inside the worktree (a submodule, a clone, a `git init`) is, to the tree,
+one entry naming a commit: no patch carries its files. `clean` therefore goes on only when every
+such repository is one the run started with, at the same commit, and either not checked out or
+holding exactly that commit and nothing else (no change, no untracked file, the same all the way
+down). Otherwise it refuses, names the path and removes nothing. For a repository the change
+itself made, move its files out or remove its `.git`. For one the run started with, save the work
+inside it yourself and put it back as it was. Ignored files are in neither case kept, as anywhere
+else in the worktree.
 
 `clean RUN --unreviewed --note WHY` is for a run nobody will review. It records no verdict and
 writes no routing-log line, so the run never counts for or against its engine. Before it removes
@@ -257,7 +322,9 @@ A reviewed run has one verdict: `pass`, `rework`, `fail` or `unavailable`.
 
 Every record has: `id`, `engine`, `model`, `effort`, `repo`, `worktree`, `branch`, `base_ref`,
 `base_sha`, `with_dirty`, `sparse`, `network`, `started`, `status`, `pid`. `model` and `effort`
-may be null: the engine then used its own default.
+may be null: the engine then used its own default. A run also records `source_sha`, the source
+repository's commit under its base, unless it reviews or continues a run from before that was
+recorded.
 
 Both versions also write `kind`, `why`, `orchestrator`, `full_access`, `test_needs`,
 `test_environment` and `timeout_seconds` when the run starts.

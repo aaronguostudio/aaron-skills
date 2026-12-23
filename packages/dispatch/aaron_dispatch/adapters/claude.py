@@ -66,6 +66,9 @@ class Claude(Adapter):
             rnd.record["limits"] = windows
         return stream_finalize(rnd.events, rnd.final, self.name)
 
+    def session(self, events: Path) -> str | None:
+        return next((i["session_id"] for i in json_events(events) if i.get("session_id")), None)
+
     def said(self, events: Path) -> list[str]:
         # A message Claude Code wrote itself (a limit notice, say) carries an error and is not the agent's.
         return [part["text"].strip() for item in json_events(events)

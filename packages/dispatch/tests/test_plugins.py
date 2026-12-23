@@ -200,9 +200,8 @@ class PluginTest(DispatchBase):
         self.cli("followup", meta["id"], "--brief", self.brief)
         record, = self.meta()["followups"]
         self.assertEqual((record["seat"], record["timeout_seconds"]), (3, 77))
-        running = {**self.meta(), "status": "running"}
-        (self.out / "meta.json").write_text(json.dumps(running))
-        self.assertIn("1 tool calls · last tool: Bash", self.cli("status", meta["id"]))
+        with self.in_flight():
+            self.assertIn("1 tool calls · last tool: Bash", self.cli("status", meta["id"]))
         self.cli("clean", meta["id"], "--verdict", "pass", "--note", "ok")
         line, = (self.state / "routing-log.md").read_text().splitlines()
         self.assertIn("supervisor_fix=False, seat=3, model=stand-in-1, effort=steady, ticket=T-7 | why: fixture", line)

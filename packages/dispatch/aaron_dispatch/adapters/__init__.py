@@ -83,6 +83,11 @@ class Adapter:
         its session id."""
         return [], None
 
+    def session(self, events: Path) -> str | None:
+        """The session id in an events file, for a round whose dispatcher died before finalize could
+        read it. None when the engine had not named one yet: the run can then only be taken over."""
+        return None
+
     def tool_names(self, item: dict) -> list:
         """The tool calls one event starts, for the activity line. A (key, name) pair counts once per key."""
         return []

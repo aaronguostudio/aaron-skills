@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -68,6 +69,27 @@ def save_meta(path: Path, meta: dict) -> None:
     with tempfile.NamedTemporaryFile(mode="w", dir=path, delete=False) as tmp:
         tmp.write(json.dumps(meta, indent=2) + "\n")
     os.replace(tmp.name, path / "meta.json")
+
+
+class Busy(Exception):
+    """Another agent-dispatch command holds the run."""
+
+
+@contextmanager
+def run_lock(out: Path):
+    """Hold the run at `out`. A dispatcher holds it for the whole of a round; `check`, `apply` and `clean`
+    hold it while they work. The kernel releases it when its holder dies, so a lock that can be taken
+    means nobody is working on the run, whatever its record says. Raises Busy when someone is."""
+    import fcntl
+    fd = os.open(out / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy from None
+        yield
+    finally:
+        os.close(fd)
 
 
 def now() -> str:

@@ -937,6 +937,121 @@ test('a signed-out attempt hands over what its guard found, so the recovery can 
   assert.deepEqual(result, { signedOut: true, violations: [NOT_LISTED] })
 })
 
+// A walk whose session ends once its first step has run: the app shows its sign-in page, which the
+// check before the second step finds. `sent` lists what the first step sent.
+const SIGN_IN_PAGE = 'http://127.0.0.1:9/login?expired=1'
+const signedOutAfterFirstStep = (fake, sent) => async ({ rec }) => {
+  await rec.step('create', 'Create the record', 'action', async () => {
+    sent.push('POST /records')
+    fake.url = SIGN_IN_PAGE
+  })
+  await rec.step('confirm', 'The record is listed', 'action', async () => {})
+}
+
+test('a walk that writes is never handed back for a replay once a step has run: it is a failed capture that says so', async () => {
+  const fake = fakeChromium()
+  const sent = []
+  const { result, runDir } = await go(fake, { walk: { writes: true, run: signedOutAfterFirstStep(fake, sent) } })
+  assert.equal(result.signedOut, undefined, 'signedOut has the caller empty the run folder and run the whole walk again')
+  assert.deepEqual(sent, ['POST /records'])
+  const onDisk = readCapture(runDir)
+  for (const capture of [result.capture, onDisk]) {
+    assert.equal(capture.status, 'failed')
+    assert.equal(capture.failedStep, 'confirm', 'the step the walk had reached')
+    assert.match(capture.failure, /signed out/)
+    assert.match(capture.failure, /"create"/, 'the last step that ran')
+    assert.match(capture.failure, /may already have written/)
+  }
+  // The run folder keeps what the attempt left, for whoever checks what was written.
+  assert.ok(existsSync(join(runDir, 'shots', '01-create.png')))
+  assert.equal(JSON.parse(readFileSync(join(runDir, 'steps.json'), 'utf8')).length, 1)
+})
+
+test('a signed-out attempt that cannot have written is still handed back for a replay', async () => {
+  // A read-only walk, signed out after a step ran.
+  const fake = fakeChromium()
+  const { result: readOnly } = await go(fake, { walk: { writes: false, run: signedOutAfterFirstStep(fake, []) } })
+  assert.deepEqual(readOnly, { signedOut: true, violations: [] })
+  // A walk that writes, signed out before its first step ran.
+  const early = fakeChromium()
+  const sent = []
+  const { result: beforeFirstStep, runDir } = await go(early, {
+    walk: {
+      writes: true,
+      run: async ({ rec }) => {
+        early.url = SIGN_IN_PAGE
+        await rec.step('create', 'Create the record', 'action', async () => sent.push('POST /records'))
+      }
+    }
+  })
+  assert.deepEqual(beforeFirstStep, { signedOut: true, violations: [] })
+  assert.deepEqual(sent, [])
+  assert.equal(existsSync(join(runDir, 'capture.json')), false)
+})
+
+// The whole command, on a synthetic project whose one walk writes. Its step opens a page that stands
+// for the write; the fake browser counts it and ends the session after the first one.
+test('main sends a write once when the session ends mid-walk: it exits 1, says so and keeps the run folder', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'demo-capture-record-write-'))
+  const [project, root, out] = ['project', 'home', 'out'].map((name) => join(base, name))
+  mkdirSync(join(project, 'demo-capture', 'walks'), { recursive: true })
+  writeFileSync(
+    join(project, 'demo-capture', 'config.mjs'),
+    `export default {
+  contract: 1,
+  name: 'synthetic-app',
+  environments: { local: { url: 'http://127.0.0.1:9', production: false, hosts: ['127.0.0.1'], writeGoAhead: true } },
+  signInPath: '/login',
+  isSignedOut: (url) => new URL(url).pathname.startsWith('/login')
+}
+`
+  )
+  writeFileSync(
+    join(project, 'demo-capture', 'walks', 'create-record.mjs'),
+    `export default {
+  title: 'Create a record',
+  writes: true,
+  startPath: '/home',
+  async run({ page, rec, baseUrl }) {
+    await rec.step('create', 'Create the record', 'action', async () => {
+      await page.goto(baseUrl + '/records/create')
+    })
+    await rec.step('confirm', 'The record is listed', 'action', async () => {})
+  }
+}
+`
+  )
+  const session = sessionPaths(root, 'synthetic-app', 'local')
+  mkdirSync(session.dir, { recursive: true })
+  writeFileSync(session.state, '{}')
+  const fake = fakeChromium()
+  fake.page.isClosed = () => false
+  let writes = 0
+  fake.duringGoto = async (url) => {
+    if (url.endsWith('/records/create')) {
+      if (++writes === 1) fake.url = SIGN_IN_PAGE
+    } else if (url.endsWith('/login')) {
+      // A sign-in window: the person signs in and lands on the app.
+      fake.url = 'http://127.0.0.1:9/home'
+    }
+  }
+  const lines = []
+  const code = await main(['--project', project, '--env', 'local', '--walk', 'create-record', '--write-go-ahead', '--out', out], {
+    root,
+    chromium: fake.chromium,
+    log: (line) => lines.push(line),
+    error: (line) => lines.push(line)
+  })
+  const output = lines.join('\n')
+  assert.equal(writes, 1, `one go-ahead, one write\n${output}`)
+  assert.equal(code, 1, output)
+  assert.match(output, /\nFAILED: .*\n {2}at step "confirm": .*signed out.*may already have written/)
+  assert.doesNotMatch(output, /Opening the sign-in window again|\nCaptured: /)
+  assert.equal(fake.launches.length, 1, 'no sign-in window and no second recording')
+  assert.equal(readCapture(out).status, 'failed')
+  assert.ok(existsSync(join(out, 'shots', '01-create.png')))
+})
+
 test('a second tab says what to do about it, which depends on whether sameTabLinks is set', async () => {
   const secondTab = async (config) => {
     const fake = fakeChromium()

@@ -92,6 +92,7 @@ TYPED = {
     "applied_to": (STR, False), "fixed_by_orchestrator": (BOOL, False),
     "setup": (STR, False), "setup_seconds": (NUM, False), "setup_exit": (INT, False),
     "limits": (DICT, False), "continues_run": (STR, False), "continued_by": (LIST, False),
+    "kept": (DICT, False), "source_sha": (STR, False),
 }
 STAMPS = ("started", "ended", "reviewed_at", "cleaned", "applied")
 V1_REQUIRED = ("kind", "why", "orchestrator", "full_access", "test_needs", "test_environment",

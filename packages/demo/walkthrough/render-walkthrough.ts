@@ -93,8 +93,10 @@ export type Timing = { stepMinMs?: number[]; titleMs?: number; endMs?: number; t
 // The capture clock and the recording's first frame drift apart by a few hundred ms (the
 // screencast starts after the page does). A capture can mark the moment its page turned from
 // black to white (capture.json `sync.tMs`); this finds that frame and returns the offset to add
-// to every capture time. Null means inspection succeeded but found no transition;
-// a missing/broken probe is a prerequisite failure, never a missing marker.
+// to every capture time. The recording before the marker is the application's own start, which
+// can turn from dark to light too (a splash, a dark sign-in page before a light app), so of all
+// such changes the one nearest the logged moment is the marker. Null means inspection succeeded
+// but found no transition; a missing/broken probe is a prerequisite failure, never a missing marker.
 export function detectSyncOffset(video: string, syncMs: number, diagnose?: (reason: string) => void): number | null {
   // Resolve the directory through cwd, outside FFmpeg's filter grammar. Windows
   // drive colons/backslashes and apostrophes in directory names are not filters.
@@ -116,15 +118,26 @@ export function detectSyncOffset(video: string, syncMs: number, diagnose?: (reas
     throw new RenderRefusal(reason);
   }
   let sawBlack = false;
+  let nearest: number | null = null;
   for (const line of csv.split("\n")) {
     const [pts, yavg] = line.split(",").map(Number);
     if (!Number.isFinite(pts) || !Number.isFinite(yavg)) continue;
     if (yavg < 40) sawBlack = true;
-    else if (sawBlack && yavg > 200) return Math.round(pts * 1000 - syncMs);
+    else if (sawBlack && yavg > 200) {
+      sawBlack = false;
+      const offset = Math.round(pts * 1000 - syncMs);
+      if (nearest === null || Math.abs(offset) < Math.abs(nearest)) nearest = offset;
+    }
   }
-  diagnose?.('ffprobe completed, but no black-to-white marker was found in the inspected frames.');
-  return null;
+  if (nearest === null) diagnose?.('ffprobe completed, but no black-to-white marker was found in the inspected frames.');
+  return nearest;
 }
+
+// The furthest a detected offset may be from zero. Real ones are a few hundred ms (see above and
+// the capture contract; the fixture's is 300), so 1500 leaves a slow recorder several times that
+// and still refuses the seconds-wide offset that comes from taking another screen for the marker.
+// A recording that really is further off needs an offset a person verified: --calibration-ms.
+export const SYNC_OFFSET_LIMIT_MS = 1500;
 
 export function prepare(
   runArg: string,
@@ -156,6 +169,7 @@ export function prepare(
     let reason = '';
     const detected = detectSyncOffset(join(run, "video.webm"), capture.sync.tMs, detail => { reason = detail; });
     if (detected === null) throw new RenderRefusal(`Could not find the recorded sync marker. ${reason} Preserve this capture for diagnosis; verify ffprobe and the original recording before recording again or supplying a verified --calibration-ms offset.`);
+    if (Math.abs(detected) > SYNC_OFFSET_LIMIT_MS) throw new RenderRefusal(`The capture logged its sync marker at ${capture.sync.tMs} ms, but the nearest black-to-white change in the recording is at ${capture.sync.tMs + detected} ms: an offset of ${detected} ms, where a real one stays within ${SYNC_OFFSET_LIMIT_MS} ms. That change is most likely the application's own screen and not the marker, so it was not used. Preserve this capture; look at the recording around both times, then record again or supply a verified --calibration-ms offset.`);
     [calibrationMs, calibrationSource] = [detected, "sync flash"];
   }
   const steps = calibrate(raw, calibrationMs);
@@ -265,7 +279,8 @@ export function parseArgs(argv: string[]): Args {
 
 const USAGE = "usage: aaron-demo render <passed-run> [--template minimal|professional|showcase] [--presentation <external.json>] [--callouts <external.json>] [--cover-preset <id>] [--layout <id>] [--cover] [--preview] [--narration-notice] [--audio <manifest.json> | --narrate | --voice-provider none|elevenlabs|google|custom|kokoro|qwen|import] [--script <script.json>] [--voice-profile <id>] [--speed <0.7-1.2>] [--brand <legacy-id>] [--out <file.mp4>] [--stills] [--dry-run]. First narration: aaron-demo voice setup";
 
-export async function main(argv: string[]): Promise<number> {
+// `renderWith` stands in for the renderer (the tests hand in one that draws nothing); the command line never sets it.
+export async function main(argv: string[], renderWith: typeof render = render): Promise<number> {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) { console.log(USAGE); return 0; }
   let parsed:Args;
   try {parsed=parseArgs(argv);} catch(error) {console.error(error instanceof Error?error.message:String(error)); return 2;}
@@ -282,6 +297,8 @@ export async function main(argv: string[]): Promise<number> {
     if (out) outsideGit(out);
     const roots = repoRoots();
     let prepared = prepare(run, out, roots, calibrationMs);
+    // Later prepare() calls are handed this offset as an argument, so where it came from is kept here.
+    const calibrationSource = prepared.calibrationSource;
     const capture = JSON.parse(readFileSync(join(prepared.run,'capture.json'),'utf8'));
     if(parsed.callouts) outsideGit(parsed.callouts);
     const callouts=parsed.callouts ? JSON.parse(readFileSync(resolve(parsed.callouts),'utf8')) : undefined;
@@ -305,7 +322,7 @@ export async function main(argv: string[]): Promise<number> {
     prepared = prepare(run,out,roots,prepared.calibrationMs,{...baseTiming,...(imported?{stepMinMs:stepMinMs(prepared.steps,imported.clips),...cardMinMs(imported.clips,p?.intro.enabled&&(p.intro.sound||p.intro.soundPreset!=='none')?BRAND_STING_LEAD_MS:0)}:{})});
     if (dryRun && callouts && !generated) validateCalloutTiming(callouts,prepared.steps,buildTimeline(prepared.steps,{...(prepared.stepMinMs?{minStepMs:(_s:Step,i:number)=>prepared.stepMinMs?.[i]??0}:{}),titleMs:prepared.titleMs,endMs:prepared.endMs,titleBaseMs:prepared.titleBaseMs,endBaseMs:prepared.endBaseMs}));
     if (dryRun) {
-      console.log(JSON.stringify({dryRun:true,maskCount:capture.masks?.length??0,out:prepared.out,seconds:prepared.seconds,template:p?.template ?? 'legacy',coverPreset:p?.cover?.preset,coverRequested:parsed.cover,voiceProvider:provider,narrationNotice:parsed.narrationNotice,narrationRequested:provider!=='none',narrationTiming:generated?'requires synthesis; not performed':provider==='import'?'measured imported clips':'silent',calibrationMs:prepared.calibrationMs,steps:prepared.steps.length,geometry,resolvedPalette,logoChecks,logoFallback:!logoChecks.length?p?.brand.fallback??'omit':undefined},null,2));
+      console.log(JSON.stringify({dryRun:true,maskCount:capture.masks?.length??0,out:prepared.out,seconds:prepared.seconds,template:p?.template ?? 'legacy',coverPreset:p?.cover?.preset,coverRequested:parsed.cover,voiceProvider:provider,narrationNotice:parsed.narrationNotice,narrationRequested:provider!=='none',narrationTiming:generated?'requires synthesis; not performed':provider==='import'?'measured imported clips':'silent',calibrationMs:prepared.calibrationMs,calibrationSource,steps:prepared.steps.length,geometry,resolvedPalette,logoChecks,logoFallback:!logoChecks.length?p?.brand.fallback??'omit':undefined},null,2));
       return 0;
     }
     const selected=generated?loadVoiceProfile(voiceProfile):undefined;
@@ -341,18 +358,18 @@ export async function main(argv: string[]): Promise<number> {
         return Array.from(text(still.index)).length>Array.from(text(best.index)).length?still:best;
       });
       for(const [name,frame] of [['body-preview.png',prepared.stills[0].frame],['dense-caption-preview.png',dense.frame]] as const)
-        await render({run:prepared.run,props,out:join(dirname(prepared.out),name),mode:'preview',frame});
-    } else await render({run:prepared.run,props,out:prepared.out,mode:'video'});
+        await renderWith({run:prepared.run,props,out:join(dirname(prepared.out),name),mode:'preview',frame});
+    } else await renderWith({run:prepared.run,props,out:prepared.out,mode:'video'});
     if (parsed.cover) {
       const png=join(dirname(prepared.out),'cover.png');
-      await render({run:prepared.run,props,out:png,mode:'cover'});
+      await renderWith({run:prepared.run,props,out:png,mode:'cover'});
       // FFmpeg distributions differ in optional WebP encoders. The installed Pillow
       // wheel is already a verified runtime dependency, so cover export uses it.
       const python=join(resolve(import.meta.dir,'../../..'),'.venv',process.platform==='win32'?'Scripts':'bin',process.platform==='win32'?'python.exe':'python3');
       execFileSync(python,['-c','from PIL import Image; import sys; Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2],"WEBP",quality=85,method=6)',png,join(dirname(prepared.out),'cover.webp')]);
     }
     if (stills&&!parsed.preview) writeStills(prepared);
-    writeFileSync(join(dirname(prepared.out),parsed.preview?'preview-manifest.json':'render-manifest.json'),JSON.stringify({version:1,renderer:RENDERER,maskCount:capture.masks?.length??0,preview:parsed.preview,template:p?.template??'legacy',presentation,geometry,resolvedPalette,logoChecks,voiceProvider:provider,narrationKind:clips.length?narrationKind:'none',narrationNotice:parsed.narrationNotice,seconds:prepared.seconds,sourceCaptureSha256:Bun.SHA256.hash(readFileSync(join(prepared.run,'capture.json')),'hex'),sourceVideoSha256:Bun.SHA256.hash(readFileSync(join(prepared.run,'video.webm')),'hex'),narration:clips},null,2)+'\n');
+    writeFileSync(join(dirname(prepared.out),parsed.preview?'preview-manifest.json':'render-manifest.json'),JSON.stringify({version:1,renderer:RENDERER,maskCount:capture.masks?.length??0,preview:parsed.preview,template:p?.template??'legacy',presentation,geometry,resolvedPalette,logoChecks,voiceProvider:provider,narrationKind:clips.length?narrationKind:'none',narrationNotice:parsed.narrationNotice,seconds:prepared.seconds,calibrationMs:prepared.calibrationMs,calibrationSource,sourceCaptureSha256:Bun.SHA256.hash(readFileSync(join(prepared.run,'capture.json')),'hex'),sourceVideoSha256:Bun.SHA256.hash(readFileSync(join(prepared.run,'video.webm')),'hex'),narration:clips},null,2)+'\n');
     console.log(`${parsed.preview?'preview':'video'}: ${parsed.preview?join(dirname(prepared.out),'body-preview.png'):prepared.out} (${prepared.seconds.toFixed(2)}s); template: ${p?.template??'legacy'}; voice: ${provider}`);
     return 0;
   } catch (error) {

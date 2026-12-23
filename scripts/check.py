@@ -13,6 +13,18 @@ from release import public_files, scan_history, scan_public
 from platform_tools import bun_binary, npm_command, check_media_tools
 import shutil
 
+PYTHON_SUITES = ('scripts', 'packages/demo/update/scripts', 'benchmarks/blog-v0', 'benchmarks',
+                 'benchmarks/onboarding-v0', 'packages/feature-blueprint')
+# The dispatch engine locks files with fcntl and stops agents by process group, so it and its suites
+# are POSIX only. The gate runs on Windows too: there these suites would fail on import.
+POSIX_SUITES = ('packages/dispatch', 'packages/dispatch/tests')
+
+
+def suites(python, host=os.name):
+    """The Python suites this host runs, in order."""
+    folders = PYTHON_SUITES + (POSIX_SUITES if host == 'posix' else ())
+    return [[python, '-m', 'unittest', 'discover', '-s', folder, '-p', 'test_*.py'] for folder in folders]
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -40,15 +52,10 @@ def main():
         ['node', 'node_modules/typescript/bin/tsc', '--noEmit'],
         npm_command({'npm': shutil.which('npm'), 'node': shutil.which('node')}, 'run', 'test:unit', '--prefix', 'packages/demo/capture'),
         [str(bun_binary(ROOT / 'packages/demo/renderer')), 'test', 'packages/demo/walkthrough'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'packages/demo/update/scripts', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'benchmarks/blog-v0', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'benchmarks', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'benchmarks/onboarding-v0', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'packages/feature-blueprint', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'packages/dispatch', '-p', 'test_*.py'],
-        [args.python, '-m', 'unittest', 'discover', '-s', 'packages/dispatch/tests', '-p', 'test_*.py'],
+        *suites(args.python),
     ]
+    if os.name != 'posix':
+        print('SKIP the dispatch suites: the engine is POSIX only', flush=True)
     if not args.skip_browser:
         commands.append(npm_command({'npm': shutil.which('npm'), 'node': shutil.which('node')}, 'run', 'test:e2e', '--prefix', 'packages/demo/capture'))
     for command in commands:

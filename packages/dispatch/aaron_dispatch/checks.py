@@ -21,10 +21,11 @@ def declarations(configured, commands):
     return list(checks.values())
 
 
-def execute(meta, check):
+def execute(out, meta, check):
     started = time.monotonic()
     with tempfile.TemporaryFile(mode="w+", errors="replace") as log:
-        code = run_process(check["command"], Path(meta["worktree"]), check["timeout"], log, log, shell=True)
+        code = run_process(check["command"], Path(meta["worktree"]), check["timeout"], log, log, shell=True,
+                           lock=out / ".lock")
         log.seek(0)
         tail = "".join(deque(log, maxlen=20)).rstrip("\n")
     return dict(name=check["name"], command=check["command"], exit=EXIT_TIMEOUT if code is None else code,
@@ -36,7 +37,7 @@ def baseline(out, meta):
     for check in meta["checks"]:
         if not check.get("baseline", True):  # declared for `check RUN` only
             continue
-        result = execute(meta, check)
+        result = execute(out, meta, check)
         meta["baseline"].append(result)
         if result["exit"] in (126, 127):
             return f"check {check['name']} cannot run ({check['command']}, exit {result['exit']})"
@@ -66,7 +67,7 @@ def cmd_check(args):
     results = []
     at = dt.datetime.now().astimezone().isoformat()
     for check in checks:
-        result = execute(meta, check)
+        result = execute(out, meta, check)
         results.append(result)
         code = result["exit"]
         old = previous.get(result["command"])
