@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import signal
+import socketserver
 import statistics
 import subprocess
 import sys
@@ -789,6 +790,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send(code, json.dumps(out, ensure_ascii=False), "application/json")
 
 
+class LocalServer(ThreadingHTTPServer):
+    """Answers as soon as it is started. The standard class looks up this computer's name between
+    taking the port and listening on it, and with slow DNS that outlasts the launcher's wait."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Local monitor for agent-dispatch runs.")
     ap.add_argument("--port", type=int, default=4747)
@@ -802,7 +812,7 @@ def main(argv=None):
     Handler.asker = Asker(args.home, model=args.ask_model, enabled=not args.no_ask)
     Handler.hosts = (f"127.0.0.1:{args.port}", f"localhost:{args.port}")
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = LocalServer(("127.0.0.1", args.port), Handler)
     except OSError as exc:
         sys.exit(f"Port {args.port} cannot be used: {exc.strerror or exc}. Pass --port with a free one.")
     print(f"Dispatch monitor: http://127.0.0.1:{args.port}  (reading {args.home}, this computer only)")
