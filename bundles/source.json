@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.6.0",
+  "version": "1.7.0",
   "files": [
     ".claude-plugin/marketplace.json",
     ".claude-plugin/plugin.json",
@@ -370,6 +370,7 @@
     "skills/feature-blueprint/agents/openai.yaml",
     "skills/feature-blueprint/assets/review-page.html",
     "skills/feature-blueprint/references/communication.md",
+    "skills/feature-blueprint/references/proposal-page.md",
     "skills/feature-blueprint/references/delivery.md",
     "skills/feature-blueprint/references/packet.md",
     "skills/feature-blueprint/references/workflow.md",

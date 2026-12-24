@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.0 — 2026-12-23
+
+- Shape answers in one short reply of 500 words at most: what it understood, the
+  numbered decisions only you can make, and the defaults it is going ahead with.
+  Requests with a screen get a prototype you can click. The five-section proposal
+  page is no longer the default; ask for it when you want one.
+- Capture no longer records a write walk again when the session is found signed
+  out after a step has run. The capture fails, names the last step that ran and
+  keeps its run folder. Read-only walks are still recorded again.
+- Film takes the sync marker nearest its logged time, so an application that
+  starts dark and turns light no longer shifts captions, highlights and masks. An
+  offset beyond 1500 ms is refused with an explanation.
+- Build describes how to hand part of a build to another agent, and Verify how to
+  weigh the checks that come back with it.
+- Review this update within the `demo-1.2` compatibility epoch.
+
 ## 1.6.0 — 2026-12-17
 
 - Keep personal instructions for each of the seven skills in your home folder.

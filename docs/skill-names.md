@@ -6,7 +6,7 @@ no fixed sequence or invocation alias is required.
 
 | Display name | Job | Invocation ID |
 | --- | --- | --- |
-| Shape | Clarify and design at the depth the request needs | `feature-blueprint` |
+| Shape | Play a request back in one short reply and ask only what the user must decide | `feature-blueprint` |
 | Build | Carry intent into usable deliverables with the project’s existing methods | `build-delivery` |
 | Verify | Inspect actual deliverables, repair scoped issues and recheck evidence | `verify-delivery` |
 | Capture | Record a real application’s flow and checked evidence | `demo-capture` |

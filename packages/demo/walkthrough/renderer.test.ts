@@ -53,7 +53,7 @@ test('backend failures preserve an existing artifact and clean staged output',as
     expect(result.renderer).toEqual({id:'test-backend',version:'2',contract:1});
     expect(readdirSync(root).sort()).toEqual(['capture','previous.mp4']);
   }finally{rmSync(root,{recursive:true,force:true});}
-});
+},30_000); // makeFixture encodes a real video, which can exceed Bun's 5-second default under CPU load.
 
 test('failed evidence never reaches a backend or changes its destination',async()=>{
   const root=mkdtempSync(join(tmpdir(),'aaron-render-before-backend-'));

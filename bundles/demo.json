@@ -164,6 +164,7 @@
     "examples/feature-blueprint/cases.mjs",
     "examples/feature-blueprint/save-feedback.mjs",
     "skills/feature-blueprint/references/communication.md",
+    "skills/feature-blueprint/references/proposal-page.md",
     "skills/feature-blueprint/references/delivery.md",
     "skills/feature-blueprint/assets/review-page.html",
     "bundles/build-delivery.json",
@@ -216,13 +217,16 @@
     "scripts/studio.py",
     "docs/demo-studio.md"
   ],
-  "version": "1.6.0",
+  "version": "1.7.0",
   "update": {
     "kind": "review",
     "compatibilityEpoch": "demo-1.2",
     "summary": [
-      "Keep personal notes for each skill outside the installation. Run aaron-demo preferences to see where they belong.",
-      "Choose a narrator on your first voiced video. Film reuses saved voices and supports keyless or authenticated OpenAI-compatible speech servers."
+      "Shape now answers in one short reply: what it understood, the decisions only you can make, and the defaults it is going ahead with. Requests with a screen get a prototype you can click.",
+      "The five-section Shape proposal page is still there when you ask for one.",
+      "Capture no longer repeats a write walk when the session signs out partway. It reports a failed capture that names the last step it ran.",
+      "Film lines captions, highlights and masks up correctly when an application starts dark and turns light.",
+      "Build explains how to hand part of a build to another agent and check what comes back."
     ]
   }
 }
