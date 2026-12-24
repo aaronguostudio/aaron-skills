@@ -14,6 +14,10 @@ no fixed sequence or invocation alias is required.
 | Deliver | Prepare recipient communication, release notes and usable handoffs | `deliver-work` |
 | Share | Package a copyable screenshot/video update | `paste-ready-update` |
 
+Prepare (`prepare-project`) comes before all of them: it gets a repository ready to
+work in, or reports what it lacks. It is in the source and not yet part of standard
+setup; see [Prepare](https://github.com/aaronguostudio/aaron-skills/blob/main/docs/prepare-project.md).
+
 Shape supports understanding; Capture and Film support demonstration. Deliver
 can use Share for media packaging. Build retains its own checks; Verify can
 independently reassess readiness for the next use. No skill is a prerequisite

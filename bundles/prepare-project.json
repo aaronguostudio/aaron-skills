@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "prepare-project",
+  "version": "0.1.0",
+  "skills": [
+    "prepare-project"
+  ],
+  "files": [
+    "LICENSE",
+    "bundles/prepare-project.json",
+    "docs/prepare-project.md",
+    "skills/prepare-project/SKILL.md",
+    "skills/prepare-project/agents/openai.yaml",
+    "skills/prepare-project/references/files.md",
+    "skills/prepare-project/references/shared-rules.md",
+    "skills/prepare-project/scripts/prepare_project.py"
+  ]
+}

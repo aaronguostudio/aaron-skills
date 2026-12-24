@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prepare"
+  short_description: "Get a project ready to work in, or see what it lacks"
+  default_prompt: "Use $prepare-project to get this project ready to work in."

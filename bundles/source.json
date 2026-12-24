@@ -420,7 +420,15 @@
     "docs/demo-studio.md",
     "scripts/test_studio.py",
     "scripts/test_deliver_request_check.py",
-    "scripts/test_shape_page_check.py"
+    "scripts/test_shape_page_check.py",
+    "bundles/prepare-project.json",
+    "docs/prepare-project.md",
+    "skills/prepare-project/SKILL.md",
+    "skills/prepare-project/agents/openai.yaml",
+    "skills/prepare-project/references/files.md",
+    "skills/prepare-project/references/shared-rules.md",
+    "skills/prepare-project/scripts/prepare_project.py",
+    "scripts/test_prepare_project.py"
   ],
   "reviewedBinaryAssets": {
     "packages/demo/covers/art/alpine-silence.webp": {
