@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "feature-blueprint",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "skills": [
     "feature-blueprint"
   ],
@@ -31,6 +31,7 @@
     "examples/feature-blueprint/save-feedback.mjs",
     "docs/skill-names.md",
     "skills/feature-blueprint/references/communication.md",
+    "skills/feature-blueprint/references/proposal-page.md",
     "skills/feature-blueprint/references/delivery.md",
     "skills/feature-blueprint/assets/review-page.html"
   ]

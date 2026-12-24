@@ -1,3 +1,14 @@
+# One-reply Shape and capture safety — v1.7.0
+
+On Apple silicon with macOS, the Demo bundle built from this source passed doctor
+and the synthetic smoke recording, including its mask pixel check. Native Windows
+was not rechecked for this release beyond the shared CI checks.
+
+The new Shape was tried in seven runs, written and judged by the maintainer.
+Replies with the size limit ran 288 to 489 words. This shows the reply format
+holds on those requests; it is not a benchmark, a comparison across models or
+recipient acceptance.
+
 # Personal preferences and first narration — v1.6.0
 
 An isolated installation on Apple silicon kept a synthetic personal note and

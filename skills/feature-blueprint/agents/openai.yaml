@@ -1,4 +1,4 @@
 interface:
   display_name: "Shape"
-  short_description: "Turn requests into reviewable, actionable deliveries"
-  default_prompt: "Use $feature-blueprint to understand this request and create the message, design, flow, model or handoff its next receiver needs to move the product forward."
+  short_description: "Clarify a request in one short reply before building it"
+  default_prompt: "Use $feature-blueprint to play back this request, ask me only the decisions I must make, state the rest as defaults, and show a clickable prototype when it has a screen."

@@ -65,7 +65,10 @@ support from a shared skill format.
 ## Proposal delivery review
 
 Inspect the actual reading and viewing experience alongside semantic coverage.
-For the default Shape proposal, check the five exact navigation/heading labels,
+For Shape's default reply, check the three parts, the 500-word limit, that each
+question can be answered in a few words, that none asks what the project already
+answers, and that a prototype's journey works when clicked.
+For a requested Shape proposal page, check the five exact navigation/heading labels,
 section contribution and repeated explanations. Inspect the working frames at a
 readable scale. Shared period, permission and save/simulation assumptions need one
 home, while meaningful basis labels, unresolved markers and errors remain local.

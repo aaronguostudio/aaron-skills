@@ -1,14 +1,39 @@
 # Shape
 
-Shape (`feature-blueprint`) turns a request into a useful next delivery: a focused
-reply, customer confirmation, design, flow, conceptual model or execution handoff.
-Start with the user's actual request. Small tasks can stay small; no packet,
-ordered phases or fixed artifact count is required. The skill has no runtime or
-service dependency. Standard v1.0.0 setup includes Shape alongside Build, Verify, Capture, Film,
-Deliver and Share. Standalone use still needs no media runtime.
+Shape (`feature-blueprint`) gets a request to the point where work can start
+without guessing at what matters. It answers with one short reply in the
+conversation. A request that is already clear needs none of this. The skill has
+no runtime or service dependency. Standard setup includes Shape alongside Build,
+Verify, Capture, Film, Deliver and Share; standalone use needs no media runtime.
 
-## Substantial proposal pages
+## The reply
 
+Shape reads the project and the sources you point to before asking anything, then
+replies in your language in three parts:
+
+| Part | What it holds |
+| --- | --- |
+| What I understood | What changes and what it will be like afterwards, in three sentences at most |
+| Yours to decide | Numbered questions only you can settle, each with a recommendation and what it costs, answerable in a few words |
+| Going ahead with | The defaults it chose that you might overrule, and what it is starting, four lines at most |
+
+The reply holds 500 words at most, counting each Chinese character as one, so it
+fits one phone screen. Need, result, operation, structure and edges are still
+considered, but as the agent's own way to find gaps. They are not sections to read.
+
+When the request has a screen to operate, Shape builds a prototype you can click:
+one HTML file that opens without a network and holds nothing but the prototype.
+When there is nothing to operate, a small before-and-after table or diagram in the
+reply does the job.
+
+Shape writes a file only when you ask for one, when it goes to someone else or when
+a builder needs it: a message with questions for a customer, a brief, or the
+proposal page below.
+
+## A proposal page, when you ask for one
+
+Ask for a proposal page or a document to review and Shape follows its
+[proposal page guidance](../skills/feature-blueprint/references/proposal-page.md).
 Use the self-contained [template](../skills/feature-blueprint/assets/review-page.html)
 for substantial web proposals. Replace the fictional workshop content and pick
 one preset of five short sidebar/heading labels by the kind of delivery:

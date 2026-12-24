@@ -12,7 +12,7 @@
     {
       "name": "aaron-skills",
       "description": "Shape an unclear request into an inspectable proposal, build it with the project's existing methods, verify the actual result, demonstrate it as a guided video, and hand it off. Shape, Build, Verify and Deliver work on their own; Capture, Film and Share additionally need the local aaron-demo runtime, and say so when it is missing.",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "author": {
         "name": "Aaron Guo",
         "url": "https://aaronguo.com"
