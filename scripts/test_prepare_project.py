@@ -109,6 +109,7 @@ class Sync(Case):
         self.assertEqual(done.returncode, 1)
         self.assertIn('newer', done.stderr)
         self.assertEqual(self.agents(), newer)
+        self.assertIn('shared-newer', self.ids(rules=self.v1))
 
     def test_a_shared_part_someone_edited_is_not_overwritten(self):
         self.sync('--write')
@@ -138,6 +139,7 @@ class Sync(Case):
                 self.write(self.repo / 'AGENTS.md', broken)
                 self.assertEqual(self.sync('--write', '--replace-edited').returncode, 1)
                 self.assertEqual(self.agents(), broken)
+                self.assertIn('shared-broken', self.ids())
 
     def test_windows_line_endings_stay(self):
         self.write(self.repo / 'AGENTS.md', OWN.replace('\n', '\r\n'))
@@ -145,6 +147,25 @@ class Sync(Case):
         self.assertNotIn('\n', self.agents().replace('\r\n', ''))
         self.assertNotIn('shared-edited', self.ids())
         self.assertNotIn('shared-behind', self.ids())
+
+    def test_mixed_line_endings_are_refused_not_rewritten(self):
+        mixed = OWN.replace('\n', '\r\n', 1)
+        self.write(self.repo / 'AGENTS.md', mixed)
+        self.assertEqual(self.sync('--write').returncode, 1)
+        self.assertEqual(self.agents(), mixed)
+
+    @unittest.skipIf(os.name == 'nt', 'Windows has no such file modes')
+    def test_saving_keeps_who_may_read_the_file(self):
+        (self.repo / 'AGENTS.md').chmod(0o664)
+        self.assertEqual(self.sync('--write').returncode, 0)
+        self.assertEqual((self.repo / 'AGENTS.md').stat().st_mode & 0o777, 0o664)
+
+    def test_rules_without_a_version_are_an_error(self):
+        unnumbered = self.write(self.base / 'unnumbered.md', '## Rules\n\n1. Test first.\n')
+        done = self.sync('--write', rules=unnumbered)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('version', done.stderr)
+        self.assertEqual(self.agents(), OWN)
 
     def test_a_formatter_that_moves_white_space_is_not_an_edit(self):
         long = self.write(self.base / 'long.md', RULES_1 + '2. Say plainly\n   what you did not check.\n')
@@ -236,6 +257,12 @@ class Check(Case):
         self.write(self.repo / 'docs/SECURITY.md', '# Security\n\n**Open:** who may export bookings?\n')
         report = self.findings()
         self.assertEqual(report['projects'][0]['open'], 1)
+        self.assertEqual(self.run_tool('check', self.repo, '--rules', self.v1).returncode, 0)
+
+    def test_a_long_rule_file_is_a_note(self):
+        self.write(self.repo / 'AGENTS.md', OWN + 'word ' * 1500 + '\n')
+        self.sync('--write')
+        self.assertIn('agents-long', self.ids())
         self.assertEqual(self.run_tool('check', self.repo, '--rules', self.v1).returncode, 0)
 
     def test_which_documents_exist(self):
