@@ -71,8 +71,18 @@ Run `scripts/verify-updates.py` on an isolated installation as well as doctor an
 smoke before authorizing a release. The verifier uses a loopback synthetic feed
 and no customer application, public publication or paid provider.
 
-After a maintainer publishes a stable GitHub Release, `update-assets.yml` checks
-that the tagged commit is reachable from Git `main`, prepares the assets, and
-attaches the archive **before** its descriptor. Drafts/prereleases are excluded.
+After a maintainer publishes a stable GitHub Release, `update-assets.yml` waits
+until the Checks run of that version tag has passed (`scripts/update_gate.py`),
+checks that the tagged commit is reachable from Git `main`, prepares the assets,
+and attaches the archive **before** its descriptor. Drafts/prereleases are excluded.
+The order does not matter: publishing the release and Checks passing each start it,
+and a rerun that turns the tag green does too. If Checks ended without passing, the
+workflow fails and installed copies are offered nothing. To send the update anyway,
+run it by hand with the tag and the reason:
+
+```sh
+gh workflow run update-assets.yml -f tag=vX.Y.Z -f without_checks="why this is safe"
+```
+
 Missing/incomplete assets leave update status unknown. Publishing a release is
 still a separately authorized action; adding this workflow does not publish one.

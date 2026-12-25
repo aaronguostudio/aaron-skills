@@ -1,32 +1,64 @@
 name: Stable update assets
+# Installed copies update themselves from these assets, so they are attached only when the release's
+# own version tag passed Checks. Whichever comes last starts the work: publishing the release, or
+# Checks passing on the tag (a rerun included). A manual run can attach them for a tag whose Checks
+# did not pass; it asks for the reason and keeps it in the run's log.
 on:
   release:
     types: [published]
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version tag
+        required: true
+      without_checks:
+        description: Why these assets may go out although Checks did not pass (empty = they must pass)
+        default: ''
 permissions:
+  actions: read
   contents: write
+concurrency:
+  group: update-assets-${{ github.event.release.tag_name || github.event.workflow_run.head_branch || inputs.tag }}
 jobs:
   package:
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v') &&
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch || inputs.tag }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The gate, from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
-          fetch-depth: 0
+          ref: main
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
-      - name: Require a committed main revision
+      - name: Is the release published, and did its tag pass Checks?
+        id: gate
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          WITHOUT_CHECKS: ${{ inputs.without_checks }}
+        run: python3 scripts/update_gate.py --repo "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --without-checks "$WITHOUT_CHECKS" >> "$GITHUB_OUTPUT"
+      - name: The release's own source
+        if: steps.gate.outputs.attach == 'yes'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+      - name: Require a committed main revision
+        if: steps.gate.outputs.attach == 'yes'
         run: |
           git fetch origin main
           git merge-base --is-ancestor HEAD origin/main
           python3 scripts/prepare_update.py --tag "$RELEASE_TAG" --out "$RUNNER_TEMP/update-assets"
       - name: Attach the archive before the update descriptor
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        if: steps.gate.outputs.attach == 'yes'
         run: |
-          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/update-assets/*.tar.gz
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP"/update-assets/*.tar.gz --clobber
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/update-assets/aaron-skills-update.json"

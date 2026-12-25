@@ -2,8 +2,9 @@
 
 Daily development, browser checks and deterministic tests run on the maintainer's
 machine. Vercel builds and serves the website when an affected committed `main`
-revision is released. GitHub keeps inexpensive source/privacy/secret checks;
-native platform acceptance is reserved for version tags or manual dispatch.
+revision is released. GitHub runs the source/privacy/secret checks and the shared
+deterministic gate on Linux for every pull request and `main` push; native platform
+acceptance is reserved for version tags or manual dispatch.
 
 ## Website acceptance
 
@@ -61,7 +62,7 @@ do not replace native filesystem/ACL/install checks with browser viewports.
 
 | Trigger | Work performed |
 | --- | --- |
-| Ordinary pull request or `main` push | Public-source/privacy/history and secret scanning |
+| Ordinary pull request or `main` push | Public-source/privacy/history and secret scanning, then `scripts/check.py` on Ubuntu |
 | Feature branch push | No automatic Vercel preview; no full platform matrix |
 | Affected `main` push | Vercel website artifact build and Git deployment |
 | Unrelated `main` push | Website build skipped |
@@ -70,7 +71,7 @@ do not replace native filesystem/ACL/install checks with browser viewports.
 | Manual Website workflow | Same website acceptance and dependency audit on Linux |
 
 A full release still needs successful native matrix evidence for its exact
-revision. The release-asset workflow is unchanged. Creating a tag, publishing a
+revision, and the update assets wait for it (see releasing.md). Creating a tag, publishing a
 release or dispatching expensive cloud verification is an explicit operation.
 
 Automatic Vercel Git deployments are enabled only for `main` using
@@ -110,7 +111,7 @@ An unrelated `main` change can appear as a canceled deployment. Its build log
 must contain `Skip website: no website or shared cover input changed since the
 last deployment` and must stop before dependency installation or `vercel build`.
 This is an expected skip; inspect the log before treating a canceled deployment
-as a build failure. Automatic source/privacy/secret checks still run on GitHub.
+as a build failure. The automatic checks still run on GitHub.
 
 For an affected change, expect `Build website: site input changed:` followed by
 the artifact build. Verify that deployment's Git branch/SHA and the custom

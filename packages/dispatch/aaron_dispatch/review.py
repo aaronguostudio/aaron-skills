@@ -167,16 +167,17 @@ def settings(meta: dict) -> str:
     return f"{shown('model')} / {shown('effort')}"
 
 
-def runs_section(home: Path, runs: list[dict]) -> list[str]:
-    out = ["## Dispatched runs", ""]
-    if not runs:
-        return out + ["No runs in this window.", ""]
+def runs_table(who: str, runs: list[dict]) -> list[str]:
+    judged = [m for m in runs if m.get("verdict") in ("pass", "rework", "fail")]
+    missed = sum(m["verdict"] != "pass" for m in judged)
+    share = f", {100 * missed / len(judged):.0f}%" if judged else ""
+    out = [f"### Handed out by {who}: {len(runs)} runs, {missed} of {len(judged)} judged runs missed (rework or fail{share})", "",
+           "| engine | model / effort | kind | runs | pass | rework | fail | unavailable | unreviewed | "
+           "engine time | time to review | interventions | rework recorded | tokens in / out | quota pts |",
+           "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     by_engine = defaultdict(list)
     for meta in runs:
         by_engine[(meta.get("engine", "?"), settings(meta), meta.get("kind") or "code")].append(meta)
-    out += ["| engine | model / effort | kind | runs | pass | rework | fail | unavailable | unreviewed | "
-            "engine time | time to review | interventions | rework recorded | tokens in / out | quota pts |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for (engine, ran, kind), items in sorted(by_engine.items()):
         verdicts = Counter(m.get("verdict") or "unreviewed" for m in items)
         metrics = [m.get("metrics") or {} for m in items]
@@ -187,7 +188,21 @@ def runs_section(home: Path, runs: list[dict]) -> list[str]:
             f"{spread([x.get('delivery_seconds') for x in metrics])} | "
             f"{sum(x.get('interventions') or 0 for x in metrics)} | "
             f"{sum(bool((x.get('rework') or {}).get('recorded')) for x in metrics)} | {usage_cells(items)} |")
-    out += ["", "Each run (orchestrator→engine, task, verdict, why it was chosen, what the review said):", ""]
+    return out + [""]
+
+
+def runs_section(home: Path, runs: list[dict]) -> list[str]:
+    out = ["## Dispatched runs", ""]
+    if not runs:
+        return out + ["No runs in this window.", ""]
+    by_orchestrator = defaultdict(list)
+    for meta in runs:
+        by_orchestrator[str(meta.get("orchestrator") or "unknown").lower()].append(meta)
+    out += ["One table per orchestrator, because each gives its own verdicts: one may call a run it corrected "
+            "`pass` where the other calls it `rework`. Compare engines inside one table, never across them.", ""]
+    for who, items in sorted(by_orchestrator.items(), key=lambda pair: (-len(pair[1]), pair[0])):
+        out += runs_table(who, items)
+    out += ["Each run (orchestrator→engine, task, verdict, why it was chosen, what the review said):", ""]
     for meta in runs:
         note = meta.get("note") or ""
         out.append(f"- `{meta.get('id')}` {meta.get('orchestrator') or '?'}→{meta.get('engine')} "

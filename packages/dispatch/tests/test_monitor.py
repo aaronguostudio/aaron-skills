@@ -22,7 +22,7 @@ class MonitorHoldsToMadeUpRecords(unittest.TestCase):
         monitor_checks.made_up_records()
         results = list(monitor_checks.RESULTS)
         # A run that stops early would pass by silence: every part must have reported.
-        for part in ("made-up:", "ask:", "page:", "launcher:"):
+        for part in ("made-up:", "redact:", "rounds:", "ask:", "page:", "launcher:"):
             self.assertTrue([name for name, _, _ in results if name.startswith(part)], f"no {part} check ran")
         self.assertEqual(len({name for name, _, _ in results}), len(results), "two checks share a name")
         for name, passed, detail in results:
