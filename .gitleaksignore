@@ -1,0 +1,3 @@
+# One made-up `curl -u` sample for the monitor's redaction checks. The line was reworded later, but the
+# scan reads every commit of a branch. Only this commit, file, rule and line are exempt.
+cfa8349924f061d338dfe5ec5e8ab3024774e220:packages/dispatch/tests/monitor_checks.py:curl-auth-user:151
