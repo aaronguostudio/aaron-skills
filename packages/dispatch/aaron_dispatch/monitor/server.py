@@ -14,7 +14,8 @@ Most people start it with the `aaron-ui` command. It also runs by itself:
     python3 server.py --ask-model sonnet     # model that answers questions
     python3 server.py --no-ask               # no questions, nothing is sent
 
-Standard library only. It imports nothing from the engine, so no plugin can stop it.
+Standard library only. From the engine it takes run_clock alone, which imports nothing, so no plugin
+can stop it.
 """
 import argparse
 import datetime as dt
@@ -35,6 +36,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PACKAGE = os.path.dirname(os.path.dirname(HERE))
+if PACKAGE not in sys.path:  # the launcher runs this file by its path
+    sys.path.insert(0, PACKAGE)
+from aaron_dispatch.run_clock import between_seconds, rounds  # noqa: E402
+
 NAMES = {"codex": "Codex", "agy": "Agy", "claude": "Claude", "grok": "Grok", "deepseek": "DeepSeek", "qwen": "Qwen"}
 DAYS = 30
 MAX_TEXT = 12000
@@ -49,21 +55,44 @@ OUTSIDE_FONTS = re.compile(r'<link[^>]*https://fonts\.googleapis\.com[^>]*>')
 CONTENT_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
                   "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
+# A name that says its value is secret, with any prefix (DB_PASSWORD, client_secret, AccountKey) and,
+# in JSON or code, the quote that closes it.
+SECRET_NAME = r"((?:api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key|secret[_-]?key|token|secret|password|passwd)(?:\\*[\"'])?[ \t]*(?:=>|[=:])[ \t]*)"
 SECRETS = [
-    (re.compile(r"sk-[A-Za-z0-9_-]{16,}"), "[redacted key]"),
-    (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), "[redacted token]"),
-    (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "[redacted token]"),
-    (re.compile(r"AKIA[0-9A-Z]{16}"), "[redacted key]"),
-    (re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"), "[redacted token]"),
-    (re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"), "[redacted token]"),
-    (re.compile(r"(?i)\b((?:api[_-]?key|token|secret|password|passwd)\s*[=:]\s*)[^\s'\"]{8,}"), r"\1[redacted]"),
+    # Keys that span lines go first. A key cut off before its end is hidden as far as it looks like one.
+    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.{0,20000}?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S), "[redacted key]"),
+    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[ \t\r]*(?:\n|\\n)[+\- ]?[ \t]*[A-Za-z0-9+/=]{16,})+"), "[redacted key]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:sk|xai|gsk)-[A-Za-z0-9_-]{16,}"), "[redacted key]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"), "[redacted key]"),
+    (re.compile(r"(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{30,}"), "[redacted key]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}"), "[redacted key]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]|npm|hf|gsk)_[A-Za-z0-9]{20,}"), "[redacted token]"),
+    (re.compile(r"(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}"), "[redacted token]"),
+    (re.compile(r"(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{16,}"), "[redacted token]"),
+    (re.compile(r"(?<![A-Za-z0-9])x(?:ox[a-z]|app)-[A-Za-z0-9-]{10,}"), "[redacted token]"),
+    (re.compile(r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"), "[redacted token]"),
+    (re.compile(r"(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=-]{16,}"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(authorization(?:\\*[\"'])?[ \t]*[=:][ \t]*(?:\\*[\"'])?(?:basic|token)[ \t]+)[A-Za-z0-9._~+/=-]{8,}"), r"\1[redacted]"),
+    (re.compile(r"([A-Za-z][A-Za-z0-9+.-]{0,30}://[^\s:/@]{0,200}:)(?!\[redacted)[^\s/@]+@"), r"\1[redacted]@"),
+    (re.compile(r"((?:^|\s)(?:-u|--user)[ =]*['\"]?[^\s:'\"]+:)(?!\[redacted)[^\s'\"]+"), r"\1[redacted]"),
+    (re.compile(r"(?i)" + SECRET_NAME + r"(\\*([\"']))(?!\[redacted)(?:(?!\\*\3)[^\n]){4,}"), r"\1\2[redacted]"),
+    (re.compile(r"(?i)" + SECRET_NAME + r"(?![\[\\\"'])(?:[^\s'\"]{8,}|(?=[^\s'\"]*\d)[^\s'\"]{6,})"), r"\1[redacted]"),
 ]
 
 
 def redact(text):
+    """Hide what looks like a key, a token or a password. The number of lines stays the same."""
     for pattern, repl in SECRETS:
-        text = pattern.sub(repl, text)
+        if repl.startswith("[redacted"):
+            text = pattern.sub(lambda m, repl=repl: repl + "\n" * m.group().count("\n"), text)
+        else:
+            text = pattern.sub(repl, text)
     return text
+
+
+def redact_lines(lines):
+    """The same for lines that belong together, so a key that spans several is seen as one."""
+    return redact("\n".join(lines)).split("\n") if lines else []
 
 
 def parse_time(value):
@@ -134,11 +163,12 @@ def run_row(m, now, end_of_today, alive=pid_alive):
     metrics = m.get("metrics") if isinstance(m.get("metrics"), dict) else {}
     elapsed, delivery = metrics.get("elapsed_seconds"), metrics.get("delivery_seconds")
     if not isinstance(elapsed, (int, float)):
-        ended = parse_time(m.get("ended"))
+        ended = parse_time(rounds(m)[-1].get("ended"))
         elapsed = ((now if state == "live" or ended is None else ended) - started).total_seconds()
-    wait = None
+    # A returned round that sat before the next one was sent is waiting too, not the agent's work.
+    worked, wait = max(0, elapsed - between_seconds(m)), None
     if isinstance(delivery, (int, float)) and delivery >= elapsed and state in ("pass", "rework", "fail"):
-        wait = round((delivery - elapsed) / 60)
+        wait = round((delivery - worked) / 60)
     ran = m.get("ran_with") if isinstance(m.get("ran_with"), dict) else {}
     usage = m.get("usage") if isinstance(m.get("usage"), dict) else {}
     digest = int(hashlib.md5(str(m["id"]).encode()).hexdigest()[:6], 16) / 0xFFFFFF
@@ -150,12 +180,12 @@ def run_row(m, now, end_of_today, alive=pid_alive):
         "group": os.path.basename(str(m.get("repo") or "").rstrip("/")) or "no repo",
         "v": state,
         "none": reason,
-        "dur": minutes(max(0, elapsed)),
+        "dur": minutes(worked),
         "wait": wait,
         "chk": bool(m.get("checks") or m.get("check")),
         "kind": str(m.get("kind") or "other"),
         "nudge": metrics.get("interventions") if isinstance(metrics.get("interventions"), int) else 0,
-        "title": str(m.get("task") or "-".join(str(m["id"]).split("-")[2:]) or m["id"]),
+        "title": redact(str(m.get("task") or "-".join(str(m["id"]).split("-")[2:]) or m["id"])),
         "tok": round(((usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)) / 1e6, 3),
         "jit": round((digest - 0.5) * 2.4, 3),
         "model": str(ran.get("model") or m.get("model") or ""),
@@ -202,6 +232,7 @@ def one_line(value, limit=160):
     for line in text.splitlines():
         line = line.strip()
         if line:
+            line = redact(line[:4 * limit])  # before the last cut: half a key no longer looks like one
             return line[:limit] + ("…" if len(line) > limit else "")
     return ""
 
@@ -290,9 +321,15 @@ def event_lines(o):
             yield when, "usage limit: " + str(info.get("status")), "warn"
 
 
-def read_log(run_dir, keep=140):
+def round_logs(run_dir):
+    """(round number, events file, stderr file) for the first round and every follow-up with a log,
+    also one that still runs and is not in the record yet."""
+    numbers = {int(m.group(1)) for m in (re.match(r"followup-(\d+)\.(?:events\.jsonl|stderr\.log)$", name) for name in os.listdir(run_dir)) if m}
+    return [(1, "events.jsonl", "stderr.log")] + [(n + 1, f"followup-{n}.events.jsonl", f"followup-{n}.stderr.log") for n in sorted(numbers)]
+
+
+def read_events(path, keep):
     lines, skipped_bytes = [], False
-    path = os.path.join(run_dir, "events.jsonl")
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             read = 0
@@ -307,7 +344,7 @@ def read_log(run_dir, keep=140):
                     continue
                 for when, text, tone in event_lines(o):
                     if text:
-                        lines.append({"t": when, "m": redact(text), "tone": tone})
+                        lines.append({"t": when, "m": text, "tone": tone})
     except OSError:
         pass
     total = len(lines)
@@ -315,13 +352,30 @@ def read_log(run_dir, keep=140):
         lines = lines[:keep] + [{"t": "", "m": f"… {total - keep * 2} lines not shown …", "tone": "head"}] + lines[-keep:]
     if skipped_bytes:
         lines.append({"t": "", "m": "… the event log is larger than 24 MB; the rest was not read …", "tone": "head"})
+    return [dict(line, m=redact(line["m"])) for line in lines]
+
+
+def read_errors(path, keep=10, tail=6000):
     try:
-        with open(os.path.join(run_dir, "stderr.log"), encoding="utf-8", errors="replace") as f:
-            tail = [ln.rstrip() for ln in f.read()[-6000:].splitlines() if ln.strip()][-10:]
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - tail))
+            text = f.read().decode("utf-8", errors="replace")
     except OSError:
-        tail = []
-    for ln in tail:
-        lines.append({"t": "stderr", "m": redact(ln[:240]), "tone": "warn"})
+        return []
+    lines = [ln.rstrip() for ln in redact_lines(text.splitlines()) if ln.strip()][-keep:]
+    return [{"t": "stderr", "m": ln[:240], "tone": "warn"} for ln in lines]
+
+
+def read_log(run_dir, keep=140):
+    """What every round did, in order. The rounds share the room there is, so the last one always shows."""
+    logs = round_logs(run_dir)
+    lines = []
+    for number, events, errors in logs:
+        found = read_events(os.path.join(run_dir, events), max(20, keep // len(logs))) + read_errors(os.path.join(run_dir, errors))
+        if len(logs) > 1:
+            lines.append({"t": "", "m": f"Round {number}" + ("" if found else ": no events were recorded"), "tone": "head"})
+        lines.extend(found)
     if not lines:
         lines.append({"t": "", "m": "No events were recorded for this run.", "tone": "head"})
     return lines
@@ -365,11 +419,13 @@ def read_patch(run_dir, keep=500):
                 else:
                     tone = "plain"
                 if len(lines) < keep:
-                    lines.append({"m": redact(line[:300]) or " ", "tone": tone})
+                    lines.append({"m": line, "tone": tone})
                 elif len(lines) == keep:
                     lines.append({"m": "… the patch is longer; the rest is not shown …", "tone": "head"})
     except OSError:
         return [], [], False
+    for line, text in zip(lines, redact_lines([line["m"] for line in lines])):
+        line["m"] = text[:300] or " "
     return files, lines, True
 
 
@@ -424,9 +480,10 @@ def run_detail(home, run_id, alive=pid_alive):
         steps.append({"t": "Error", "d": redact(one_line(err, 220)), "tone": "bad"})
     elapsed, delivery = metrics.get("elapsed_seconds"), metrics.get("delivery_seconds")
     if isinstance(elapsed, (int, float)) and isinstance(delivery, (int, float)) and delivery >= elapsed and state in ("pass", "rework", "fail"):
-        wait = round((delivery - elapsed) / 60)
-        if wait >= 1:
-            steps.append({"t": "Waited for review", "d": f"{wait} min from the last return to the verdict.", "tone": "hot" if wait >= 60 else "full"})
+        between, last = round(between_seconds(m) / 60), round((delivery - elapsed) / 60)
+        if between + last >= 1:
+            text = f"{last} min from the last return to the verdict" + (f", and {between} min between rounds" if between else "")
+            steps.append({"t": "Waited for review", "d": text + ".", "tone": "hot" if between + last >= 60 else "full"})
     note = redact(str(m.get("note") or "")).strip()
     if m.get("fixed_by_orchestrator"):
         note = (note + " " if note else "") + "The orchestrator made a correction itself."
@@ -710,7 +767,7 @@ class Asker:
 def page(home, ask=False):
     with open(os.path.join(HERE, "Monitor.dc.html"), encoding="utf-8") as f:
         html = f.read()
-    data = json.dumps(dict(load_runs(home), ask=ask), ensure_ascii=False).replace("</", "<\\/")
+    data = json.dumps(dict(load_runs(home), ask=ask), ensure_ascii=False).replace("<", "\\u003c")
     html, swapped = OUTSIDE_FONTS.subn('<link href="/fonts/fonts.css" rel="stylesheet">', html)
     if swapped != 1 or re.search(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", html):
         raise RuntimeError("the page source asks another host for something")

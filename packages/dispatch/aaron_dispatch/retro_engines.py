@@ -16,24 +16,21 @@ from .state import state_home as dispatch_home
 # not a column.
 #   total = input_tokens; cached = cached_input_tokens.
 #
-# Every other engine is read by walking its events for usage objects, as agents built on the
-# Anthropic-style stream report them. Such a usage object stores each number twice:
+# Every other engine reports usage on the event that closes a turn, and parts of it on the events before:
 #   input_tokens / inputTokens                     uncached input (excludes cache)
-#   cache_read_input_tokens / cacheReadTokens      cache hits, the "of which cached" column
+#   cache_read_input_tokens / cacheReadTokens / cache_read_tokens (agy)
+#                                                  cache hits, the "of which cached" column
 #   cache_creation_input_tokens / cacheWriteTokens cache writes (not a column)
 #   output_tokens / outputTokens                   output
 #   reasoning_tokens / reasoningTokens             not a column
-# modelUsage.<model> repeats them as inputTokens, cacheReadInputTokens,
-# cacheCreationInputTokens, outputTokens, and is skipped when usage was counted.
-# On the runs this was checked against, total_tokens == input_tokens + cache_read_input_tokens + output_tokens.
 #   total = uncached input + cache read; cached = cache read.
-# Cache writes stay out of both columns: the total is uncached input plus cached.
-# prompt_tokens / promptTokens and completion_tokens / completionTokens are the same
-# uncached-input and output fields when a nested message.usage uses them.
+# qwen is the exception: its input_tokens already includes the cache hits (total_tokens was input +
+# output on 17 of 17 real runs, with cache hits never above input).
+# Cache writes stay out of both columns. prompt_tokens and completion_tokens are read as the same fields.
 CODEX_INPUT_KEYS = ("input_tokens", "inputTokens")
 CODEX_CACHED_KEYS = ("cached_input_tokens", "cachedInputTokens")
 STREAM_INPUT_KEYS = ("input_tokens", "inputTokens", "prompt_tokens", "promptTokens")
-STREAM_CACHED_KEYS = ("cache_read_input_tokens", "cacheReadInputTokens", "cacheReadTokens")
+STREAM_CACHED_KEYS = ("cache_read_input_tokens", "cacheReadInputTokens", "cacheReadTokens", "cache_read_tokens")
 OUTPUT_KEYS = ("output_tokens", "outputTokens", "completion_tokens", "completionTokens")
 
 
@@ -64,12 +61,12 @@ def codex_usage(usage: object) -> dict | None:
     return {"input": incoming, "cached": cached, "output": outgoing}
 
 
-def stream_usage(usage: object) -> dict | None:
+def stream_usage(usage: object, cached_included: bool = False) -> dict | None:
     picked = picked_usage(usage, STREAM_INPUT_KEYS, STREAM_CACHED_KEYS)
     if picked is None:
         return None
     uncached, cached, outgoing = picked
-    return {"input": uncached + cached, "cached": cached, "output": outgoing}
+    return {"input": uncached if cached_included else uncached + cached, "cached": cached, "output": outgoing}
 
 
 def add_tokens(total: dict, part: dict) -> None:
@@ -96,39 +93,46 @@ def sum_codex(events: list[dict]) -> dict | None:
     return total if found else None
 
 
-def sum_stream(events: list[dict]) -> dict | None:
+def result_usage(event: dict) -> object:
+    """The usage of the event that closes a turn: `type: result`, or agy's `event: result`."""
+    if event.get("type") == "result":
+        return event.get("usage")
+    if event.get("event") == "result" and isinstance(event.get("result"), dict):
+        return event["result"].get("usage")
+    return None
+
+
+def step_usage(event: dict) -> tuple[object, object]:
+    """(message id or None, usage) of an event inside a turn."""
+    if isinstance(event.get("message"), dict):
+        return event["message"].get("id"), event["message"].get("usage")
+    step = event.get("step_update")
+    return None, step.get("usage") if isinstance(step, dict) else event.get("usage")
+
+
+def sum_stream(events: list[dict], cached_included: bool = False) -> dict | None:
+    """Each closing event totals its own turn, so those are added up. The events inside a turn repeat
+    parts of that total; they count only after the last closing event, for a turn that was cut off.
+    There, one message is written once per content block with its usage repeated, so its last one counts."""
+    closed: list[dict] = []
+    open_messages: dict[object, dict] = {}
+    for n, event in enumerate(events):
+        part = stream_usage(result_usage(event), cached_included)
+        if part is not None:
+            closed.append(part)
+            open_messages = {}
+            continue
+        message, usage = step_usage(event)
+        part = stream_usage(usage, cached_included)
+        if part is not None:
+            open_messages[message or n] = part
+    parts = closed + list(open_messages.values())
+    if not parts:
+        return None
     total = blank_tokens()
-    found = False
-
-    def walk(obj: object) -> None:
-        nonlocal found
-        if isinstance(obj, dict):
-            usage = obj.get("usage")
-            counted = False
-            if isinstance(usage, dict):
-                part = stream_usage(usage)
-                if part is not None:
-                    add_tokens(total, part)
-                    found = True
-                    counted = True
-            if not counted:
-                part = stream_usage(obj)
-                if part is not None:
-                    add_tokens(total, part)
-                    found = True
-                    return
-            # modelUsage repeats the same totals per model; keep the usage object.
-            skip = {"usage", "modelUsage", "model_usage"} if counted else {"usage"}
-            for key, value in obj.items():
-                if key not in skip:
-                    walk(value)
-        elif isinstance(obj, list):
-            for value in obj:
-                walk(value)
-
-    for event in events:
-        walk(event)
-    return total if found else None
+    for part in parts:
+        add_tokens(total, part)
+    return total
 
 
 def followup_index(path: Path) -> int:
@@ -152,7 +156,7 @@ def engine_tokens(run: Path, engine: object) -> dict | None:
     combined = None
     for path in event_files(run):
         events = load_events(path)
-        part = sum_codex(events) if engine == "codex" else sum_stream(events)
+        part = sum_codex(events) if engine == "codex" else sum_stream(events, cached_included=engine == "qwen")
         if part is None:
             continue
         if combined is None:

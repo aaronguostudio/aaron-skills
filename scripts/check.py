@@ -58,9 +58,12 @@ def main():
         print('SKIP the dispatch suites: the engine is POSIX only', flush=True)
     if not args.skip_browser:
         commands.append(npm_command({'npm': shutil.which('npm'), 'node': shutil.which('node')}, 'run', 'test:e2e', '--prefix', 'packages/demo/capture'))
+    env = {**os.environ, 'AARON_DEMO_TEST_PYTHON': args.python}
+    if not args.skip_browser:
+        env['AARON_REQUIRE_BROWSER'] = '1'  # the monitor's page test may not skip here
     for command in commands:
         print('CHECK ' + ' '.join(command), flush=True)
-        subprocess.run(command, cwd=ROOT, check=True, env={**os.environ, 'AARON_DEMO_TEST_PYTHON': args.python})
+        subprocess.run(command, cwd=ROOT, check=True, env=env)
     print('Deterministic checks passed. Installed smoke, host tasks and visual review are separate gates.')
 
 

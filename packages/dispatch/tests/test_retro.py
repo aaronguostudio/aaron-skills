@@ -370,6 +370,52 @@ class RetroTest(unittest.TestCase):
         self.touch_sessions(bravo=clock(30))
         self.assertEqual(self.report()["session_id"], "alpha")
 
+    def engine_tokens(self, engine, *events, followup=()):
+        """What the retro reports for one run whose rounds wrote these events."""
+        self.touch_sessions(alpha=clock(10))
+        lines = lambda items: "".join(json.dumps(item) + "\n" for item in items)  # noqa: E731
+        run_id = f"run-{len(list((self.dispatch / 'runs').glob('*')))}"
+        self.write_run(run_id, {"engine": engine, "task": run_id, "started": "2026-12-04T16:10:00Z", "ended": "2026-12-04T16:11:00Z"},
+                       events=lines(events), followups={"followup-1.events.jsonl": lines(followup)} if followup else None)
+        row, = self.report("--session", "alpha", "--task", run_id)["engines"]
+        return row["tokens"]
+
+    def test_a_claude_style_round_counts_each_call_once(self):
+        def said(message, uncached, cached, out):  # one event per content block, each repeating the message's usage
+            return {"type": "assistant", "message": {"id": message, "usage": {"input_tokens": uncached, "cache_read_input_tokens": cached, "output_tokens": out}}}
+
+        def done(uncached, cached, out):
+            total = {"input_tokens": uncached, "cache_read_input_tokens": cached, "output_tokens": out}
+            named = {"inputTokens": uncached, "cacheReadInputTokens": cached, "outputTokens": out}
+            return {"type": "result", "usage": total, "modelUsage": {"m": named}, "model_usage_since_last_result": {"m": named}}
+
+        one = [said("a", 10, 90, 5), said("a", 10, 90, 5), said("b", 20, 180, 7), done(30, 270, 12)]
+        for engine in ("claude", "deepseek"):
+            self.assertEqual(self.engine_tokens(engine, *one), {"input": 300, "cached": 270, "output": 12})
+        # A session that goes on after its first result reports each turn by itself; a follow-up is one more file.
+        two = [*one, said("c", 1, 9, 2), done(1, 9, 2)]
+        self.assertEqual(self.engine_tokens("claude", *two, followup=[said("d", 4, 6, 3), done(4, 6, 3)]),
+                         {"input": 320, "cached": 285, "output": 17})
+        # A round that was cut off has no result for its last turn: its messages count, once each.
+        self.assertEqual(self.engine_tokens("claude", *one, said("c", 1, 9, 2), said("c", 1, 9, 4), said("d", 5, 5, 1)),
+                         {"input": 320, "cached": 284, "output": 17})
+        self.assertIsNone(self.engine_tokens("claude", {"type": "system"}))
+
+    def test_agy_grok_and_qwen_rounds_are_counted_once_with_their_cached_input(self):
+        step = {"input_tokens": 10, "cache_read_tokens": 90, "output_tokens": 5}
+        self.assertEqual(self.engine_tokens("agy", {"event": "step_update", "step_update": {"usage": step}}, {"event": "step_update", "step_update": {"usage": step}},
+                                            {"event": "result", "result": {"usage": {"input_tokens": 20, "cache_read_tokens": 180, "output_tokens": 10}}}),
+                         {"input": 200, "cached": 180, "output": 10})
+        self.assertEqual(self.engine_tokens("agy", {"event": "step_update", "step_update": {"usage": step}}, {"event": "step_update", "step_update": {"usage": step}}),
+                         {"input": 200, "cached": 180, "output": 10})
+        self.assertEqual(self.engine_tokens("grok", {"type": "result", "usage": {"inputTokens": 7, "cacheReadTokens": 3, "outputTokens": 2}}),
+                         {"input": 10, "cached": 3, "output": 2})
+        # qwen's input already holds the cache hits.
+        self.assertEqual(self.engine_tokens("qwen", {"type": "result", "usage": {"input_tokens": 100, "cache_read_input_tokens": 90, "output_tokens": 5, "total_tokens": 105}}),
+                         {"input": 100, "cached": 90, "output": 5})
+        self.assertEqual(self.engine_tokens("codex", {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 90, "output_tokens": 5}}),
+                         {"input": 100, "cached": 90, "output": 5})
+
     def test_a_task_another_session_dispatched_is_warned_about_and_not_logged(self):
         self.touch_sessions(alpha=clock(10), bravo=clock(20))
 
