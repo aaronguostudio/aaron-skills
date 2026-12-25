@@ -68,6 +68,32 @@ class RunsTableUsageTest(ReviewReportTest):
         self.assertTrue(row.endswith("| 2.0k [1.0k–3.0k] / 20 [10–30] (n=2) | — |"), row)
 
 
+class OrchestratorTablesTest(ReviewReportTest):
+    """Each orchestrator gives its own verdicts, so their runs of one engine never share a row."""
+
+    def write_run(self, run_id, verdict, **extra):
+        (self.home / "runs" / run_id).mkdir()
+        (self.home / "runs" / run_id / "meta.json").write_text(json.dumps(
+            {"id": run_id, "engine": "grok", "kind": "code", "started": RECENT, "status": "finished", "verdict": verdict, **extra}))
+
+    def test_runs_are_counted_under_the_orchestrator_that_judged_them(self):
+        for n, (who, verdict) in enumerate([("claude", "pass")] * 3 + [("claude", "unavailable"), ("codex", "pass"), ("codex", "rework"), ("codex", "fail")]):
+            self.write_run(f"r{n}", verdict, orchestrator=who)
+        self.write_run("r8", "pass")
+        self.write_run("20261222-101010-logged", "pass")  # an older record: only the routing log names who ran it
+        (self.home / "routing-log.md").write_text("2026-12-22 | codex→grok | t | pass | fine (20261222-101010-logged) | kind=code\n")
+        tables, current = {}, None
+        for line in self.report().split("Each run (")[0].splitlines():
+            if line.startswith("### "):
+                current = tables.setdefault(line, [])
+            elif line.startswith("| grok |"):
+                current.append([cell.strip() for cell in line.split("|")[4:10]])
+        self.assertEqual(tables, {
+            "### Handed out by claude: 4 runs, 0 of 3 judged runs missed (rework or fail, 0%)": [["4", "3", "0", "0", "1", "0"]],
+            "### Handed out by codex: 4 runs, 2 of 4 judged runs missed (rework or fail, 50%)": [["4", "2", "1", "1", "0", "0"]],
+            "### Handed out by unknown: 1 runs, 0 of 1 judged runs missed (rework or fail, 0%)": [["1", "1", "0", "0", "0", "0"]]})
+
+
 class UnreviewedRunsTest(ReviewReportTest):
     """A run still waiting for its review is named apart from one removed without a review."""
 
