@@ -42,7 +42,8 @@ Agents open it through the [`aaron-ui` skill](../skills/aaron-ui/SKILL.md).
 - **Flow** follows the work from projects to agents to outcomes.
 - **History** is one dot per run, one column per day.
 - **Insights** states what the records show, such as how much of the time finished work waited for
-  review, and takes questions.
+  review, and takes questions. Time a returned round sat before the next one was sent counts as waiting,
+  not as the agent's work.
 
 Every number on the page is counted from the records. Pass rates are over the runs that have a
 verdict, and a run with no verdict says why: not reviewed yet, out of quota, timed out.
@@ -51,8 +52,9 @@ verdict, and a run with no verdict says why: not reviewed yet, out of quota, tim
 
 The server listens on `127.0.0.1` only and refuses requests whose `Host` is not its own.
 
-- **Records:** nothing is sent anywhere while you look at the page. Keys and tokens in briefs, notes
-  and logs are replaced before the page receives them.
+- **Records:** nothing is sent anywhere while you look at the page. What looks like a key, a token or
+  a password is replaced before the page receives it, in titles, briefs, notes, patches and logs. It
+  goes by common shapes, so a secret with no known prefix and no name beside it still shows.
 - **Questions:** when you ask one on the Insights view, a summary of the runs in the chosen range
   goes to Claude through the `claude` command you are signed in to: counts, run titles, project
   folder names and review notes. The call runs with no tools, and API keys in the environment are
@@ -75,10 +77,12 @@ back to the system's typefaces.
 ## Checks
 
 ```bash
-python3 -m unittest discover -s packages/dispatch/tests -p 'test_monitor.py'
+python3 -m unittest discover -s packages/dispatch/tests -p 'test_monitor*.py'
 ```
 
 The suite builds made-up records in a temporary folder and holds the server, the page's own logic
-(run in node) and the `aaron-ui` command to them. To hold the monitor to your own records, run
+(run in node) and the `aaron-ui` command to them. It also opens the served page in Chromium, which
+needs `npm ci --prefix packages/demo/capture` and Playwright's Chromium; without them that part is
+skipped, except in `scripts/check.py`, where it must run. To hold the monitor to your own records, run
 `python3 packages/dispatch/tests/monitor_checks.py --records`: it recounts them independently and
 compares the result with what the server returns and the page prints.

@@ -138,6 +138,83 @@ def fetch(port, path):
     return res.status, dict((k.lower(), v) for k, v in res.getheaders()), body
 
 
+def secret_shapes():
+    """(name, text, the part that must not show) for the ways a secret commonly stands in a brief, a
+    log or a config file. Put together from pieces, so that no scanner takes them for real ones."""
+    value = "Zq9" + "xY7wV5uT3sR1pN8mK6jH4gF2dC0bA9zX7"
+    named = [(name, name + "=" + value) for name in ("password", "DB_" + "PASSWORD", "API_" + "TOKEN", "MY_API_" + "KEY", "AWS_SECRET_ACCESS_" + "KEY", "client_" + "secret", "access_" + "token", "SECRET_" + "KEY", "Account" + "Key")]
+    begin, end = "-----BEGIN PRIVATE " + "KEY-----", "-----END PRIVATE " + "KEY-----"
+    prefixed = [(p + "…", p + value) for p in ("sk-", "ghp_", "sk_" + "live_", "AIza", "xapp-1-", "xoxb-", "npm_", "hf_", "xai-", "glpat-", "github_" + "pat_")]
+    return [(name, text, value[:12]) for name, text in named + prefixed + [
+        ("JSON", '{"password": "' + value + '"}'), ("JSON inside JSON", json.dumps(json.dumps({"password": value}))),
+        ("a quoted value", 'password = "' + value + '"'), ("a quoted value with spaces", 'password = "two words ' + value + '"'), ("YAML", "api_key: '" + value + "'"),
+        ("a Bearer header", "Authorization: Bearer " + value), ("a Basic header", '"Authorization": "Basic ' + value + '"'), ("curl -u", "curl -u admin:" + value + " https://x.test"),
+        ("a URL with a password", "postgres://app:" + value + "@db.test:5432/app"), ("a private key", begin + "\nMIIEvQIBADANBgkqhkiG9w0" + value + "\n" + end),
+        ("a private key in a patch, cut off", "+" + begin + "\n+MIIEvQIBADANBgkqhkiG9w0" + value), ("a private key on one line", json.dumps(begin + "\nMIIEvQIBADANBgkqhkiG9w0" + value + "\n" + end)),
+    ]] + [("an AWS key id", "AKIA" + "ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"), ("a short password", "password=" + "hunter2", "hunter2"),
+          ("a JWT", "eyJhbGciOiJIUzI1NiIsInR5cCI6" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIiwi" + "." + "SflKxwRJSMeKKF2QT4", "eyJzdWIi")]
+
+
+def redaction_checks(now, alive):
+    shapes = secret_shapes()
+    leaks = [name for name, text, secret in shapes if secret in monitor.redact("before " + text + " after") or secret in monitor.redact(text)]
+    check("redact: every common shape of a secret is hidden", not leaks, str(leaks))
+    kept = ["turn finished: 1,204,331 tokens in, 8,120 out", "risk-assessment-for-the-new-billing-export", "http://127.0.0.1:4747/api/runs", "see https://x.test/a:b/c@d", "the token is refreshed hourly",
+            "tokens_in=8285560", "--- a/src/password_reset.py", "git@github.com:made/up.git", "make test -u all", "monkey: bananas-and-more", begin_only := "Refuse a brief that holds -----BEGIN PRIVATE " + "KEY----- and say so."]
+    changed = [text for text in kept if text != begin_only and monitor.redact(text) != text] + ([begin_only] if "and say so." not in monitor.redact(begin_only) else [])
+    check("redact: ordinary text that only resembles one is left alone", not changed, str(changed))
+    once = [monitor.redact(text) for _, text, _ in shapes]
+    check("redact: a second pass changes nothing, and no line is lost", [monitor.redact(t) for t in once] == once and all(a.count("\n") == t.count("\n") for a, (_, t, _) in zip(once, shapes)))
+
+    # One made-up run that carries each secret everywhere a record, a log or a report can.
+    everything = "\n".join(text for _, text, _ in shapes)
+    flat = " ".join(text.replace("\n", "\\n") for name, text, _ in shapes if "cut off" not in name)
+    log = "\n".join(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}}) for _, text, _ in shapes)
+    run_id = "20260310-080000-secrets"
+    with tempfile.TemporaryDirectory() as other:
+        d = write_run(other, run_id, engine="codex", started=(now - dt.timedelta(hours=7)).isoformat(), status="finished", verdict="rework", kind="code", repo="/x/app", task=flat, why=flat, note=flat, errors=[flat],
+                      checks=[{"command": flat}], check_runs=[{"results": [{"command": "curl -u admin:" + shapes[0][2] + "0000 x", "exit": 1}]}], followups=[{"n": 1, "status": "finished"}])
+        files = {"brief.md": everything, "final.md": everything, "followup-1.md": everything, "followup-1.final.md": everything, "events.jsonl": log, "followup-1.events.jsonl": log,
+                 "stderr.log": everything, "followup-1.stderr.log": everything, "applied.patch": "diff --git a/x b/x\n" + "\n".join("+" + line for line in everything.splitlines())}
+        for name, text in files.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        received = json.dumps(monitor.run_detail(other, run_id, alive=alive)) + json.dumps(monitor.load_runs(other, now=now, alive=alive))
+        sent = monitor.ask_material(other, "30d", now=now, alive=alive)[0]
+    secrets = sorted({secret for _, _, secret in shapes})
+    check("redact: no secret in a title, reason, note, error, check, brief, report, patch or log reaches the page", "[redacted" in received and not [s for s in secrets if s in received], str([(s, received[max(0, received.index(s) - 60):received.index(s) + 20]) for s in secrets if s in received])[:400])
+    check("redact: no secret in a title or a note reaches the model", "[redacted" in sent and not [s for s in secrets if s in sent], str([s for s in secrets if s in sent]))
+
+
+def rounds_checks(now, alive):
+    """One run of two rounds: 10 minutes of work, 3 hours until it was sent back, 10 more minutes, and
+    the verdict 5 minutes later. The agent worked 20 minutes and the finished work waited 185."""
+    at = lambda hour, minute: now.replace(hour=hour, minute=minute).isoformat()  # noqa: E731
+    message = lambda text: json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": text}}) + "\n"  # noqa: E731
+    run_id, single, unsaid = "20260310-090000-twice", "20260310-090000-once", "20260310-090000-unsaid"
+    with tempfile.TemporaryDirectory() as home:
+        d = write_run(home, run_id, engine="codex", status="finished", verdict="rework", kind="code", repo="/x/app", started=at(9, 0), ended=at(9, 10), metrics={"elapsed_seconds": 12000, "delivery_seconds": 12300, "interventions": 1},
+                      followups=[{"n": 1, "status": "finished", "started": at(12, 10), "ended": at(12, 20)}])
+        for name, text in {"events.jsonl": message("ROUND-1 message"), "stderr.log": "ROUND-1 stderr\n", "followup-1.events.jsonl": message("ROUND-2 message"), "followup-1.stderr.log": "ROUND-2 stderr\n",
+                           "followup-2.events.jsonl": message("ROUND-3 still running"), "followup-10.events.jsonl": "".join(message(f"ROUND-11 line {i}") for i in range(400))}.items():
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        write_run(home, single, engine="grok", status="finished", verdict="pass", kind="code", repo="/x/app", started=at(9, 0), ended=at(9, 30), metrics={"elapsed_seconds": 1800, "delivery_seconds": 2400})
+        write_run(home, unsaid, engine="claude", status="finished", verdict="pass", kind="code", repo="/x/app", started=at(9, 0), metrics={"elapsed_seconds": 3600, "delivery_seconds": 3660}, followups=[{"n": 1, "status": "finished"}])
+        data = monitor.load_runs(home, now=now, alive=alive)
+        by = {r["id"]: r for r in data["runs"]}
+        check("rounds: time between rounds is waiting, not the agent's work", (by[run_id]["dur"], by[run_id]["wait"]) == (20, 185), str(by[run_id]))
+        check("rounds: a run of one round, and one whose rounds have no times, keep their numbers", [(by[k]["dur"], by[k]["wait"]) for k in (single, unsaid)] == [(30, 10), (60, 1)], str(by))
+        sheet = monitor.ask_material(home, "24h", now=now, alive=alive)[0]
+        check("rounds: the sheet for a question splits the same time the same way", "agents working 110 min; finished work waiting for review 196 min (64% of the total)" in sheet, next((line for line in sheet.splitlines() if line.startswith("Time from")), ""))
+        check("rounds: Insights states the same share", "Waiting was 64% of" in page_numbers(data)["24h"]["findings"][0][0], str(page_numbers(data)["24h"]["findings"]))
+        det = monitor.run_detail(home, run_id, alive=alive)
+        check("rounds: the story says how long it waited between rounds and after the last", [s["d"] for s in det["steps"] if s["t"] == "Waited for review"] == ["5 min from the last return to the verdict, and 180 min between rounds."], str(det["steps"]))
+        log = [line["m"] for line in det["lines"]]
+        marks = [log.index(m) if m in log else -1 for m in ("Round 1", "ROUND-1 message", "ROUND-1 stderr", "Round 2", "ROUND-2 message", "ROUND-2 stderr", "Round 3", "ROUND-3 still running", "Round 11", "ROUND-11 line 0", "ROUND-11 line 399")]
+        check("rounds: the log has every round in order, each with its errors, and the last one's end", -1 not in marks and marks == sorted(marks) and len(log) < 200, str(marks))
+
+
 def page_checks(port):
     """The served page must work with no network: nothing in it points at another host."""
     status, headers, body = fetch(port, "/")
@@ -394,6 +471,8 @@ def made_up_records():
         check("made-up: a path outside the runs folder is refused", all(monitor.run_detail(home, bad) is None for bad in ("..", "../runs", "a/b", ".hidden", "missing-run")))
         page = page_numbers(data)["30d"]
         check("made-up: the page says 1 of 3 passed and draws 7 dots", page["hline"] == "1 of 3 passed." and page["wallDots"] == 7 and page["livePct"] == 33, json.dumps(page)[:200])
+        redaction_checks(now, alive)
+        rounds_checks(now, alive)
         ask_checks(home, now, alive)
         launcher_checks(home)
 
