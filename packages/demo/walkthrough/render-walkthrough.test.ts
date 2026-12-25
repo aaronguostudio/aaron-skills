@@ -1,11 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "child_process";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { RenderRefusal, detectSyncOffset, insideAny, main, parseArgs, prepare, readScript, repoRoots } from "./render-walkthrough";
-import { SKEW_MS, fixtureSteps, makeFixture } from "./make-fixture";
+import { SKEW_MS, VP8, fixtureSteps, makeFixture } from "./make-fixture";
 import { buildTimeline, masksAt } from "../renderer/src/projects/walkthrough-video/timeline";
+
+// These tests run real encoders, probes and browsers. The limit stops one that hangs and times nothing: on a Mac
+// busy with other work, a test that takes 2 s needed more than 45.
+setDefaultTimeout(300_000);
 
 function captureFolder(overrides: Record<string, unknown> = {}): string {
   const run = mkdtempSync(join(tmpdir(), "walkthrough-test-"));
@@ -26,7 +30,7 @@ function captureFolder(overrides: Record<string, unknown> = {}): string {
 function splashRun(syncMs = 4200): string {
   const run = mkdtempSync(join(tmpdir(), "walkthrough-splash-"));
   const dark = [[1, 2], [4, 4.2]].map(([from, to]) => `drawbox=x=0:y=0:w=320:h=240:color=black:t=fill:enable='between(t,${from},${to - 0.01})'`).join(",");
-  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x240:d=9:r=25", "-vf", dark, "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", join(run, "video.webm")]);
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=320x240:d=9:r=25", "-vf", dark, ...VP8, join(run, "video.webm")]);
   const step = (id: string, startMs: number, endMs: number) => ({ id, caption: `Step ${id}`, kind: "action", startMs, endMs, clicks: [], shot: null });
   writeFileSync(join(run, "steps.json"), JSON.stringify([step("open", 5000, 7000), step("result", 7200, 9000)]));
   writeFileSync(join(run, "capture.json"), JSON.stringify({
@@ -167,7 +171,7 @@ describe("sync flash", () => {
     expect(prepared.calibrationSource).toBe("sync flash");
     expect(prepared.chaptersText.split("\n")[0]).toBe("0:02  Open the form");
     expect(prepare(run, undefined, repoRoots(), 0).calibrationSource).toBe("argument");
-  }, 30_000); // Real encoding/probing can exceed Bun's 5-second default under CPU load.
+  });
 
   test("sync diagnostics distinguish unreadable media from absent recorded marker", () => {
     const reasons: string[] = [];
@@ -180,7 +184,7 @@ describe("sync flash", () => {
     expect(reasons[1]).toContain('ffprobe completed');
     require('fs').copyFileSync(blank, join(run, 'video.webm'));
     expect(() => prepare(run)).toThrow(/Could not find the recorded sync marker/);
-  }, 30_000);
+  });
 
   test("a dark screen that turns light before the marker is not the marker: the transition the capture logged is", () => {
     const run = splashRun();
@@ -188,7 +192,7 @@ describe("sync flash", () => {
     const prepared = prepare(run);
     expect(prepared.calibrationSource).toBe("sync flash");
     expect(Math.abs(prepared.calibrationMs)).toBeLessThanOrEqual(40);
-  }, 30_000);
+  });
 
   test("with a dark screen before the marker, a mask still covers the recording time it was declared for", () => {
     // Per output frame: the recording time on screen, and whether the mask declared for
@@ -207,7 +211,7 @@ describe("sync flash", () => {
     expect(Math.min(...shown.masked)).toBeGreaterThanOrEqual(4900);
     expect(Math.min(...shown.masked)).toBeLessThanOrEqual(5100);
     expect(Math.max(...shown.masked)).toBeGreaterThanOrEqual(6600);
-  }, 30_000);
+  });
 
   test("an offset no real recording has is refused with what was found, and a given offset is still taken", () => {
     // The marker the capture logged at 7000 ms is not in the recording; its nearest change is 2.8 s away.
@@ -219,7 +223,7 @@ describe("sync flash", () => {
     expect(message).toMatch(/1500 ms/);
     expect(message).toMatch(/--calibration-ms/);
     expect(prepare(run, undefined, repoRoots(), -2800)).toMatchObject({ calibrationMs: -2800, calibrationSource: "argument" });
-  }, 30_000);
+  });
 
   test("the render manifest records the offset used and where it came from", async () => {
     const drawsNothing = (async (request: { out: string }) => { writeFileSync(request.out, "not a video"); }) as unknown as Parameters<typeof main>[1];
@@ -238,7 +242,7 @@ describe("sync flash", () => {
       expect(await manifest(captureFolder({ calibrationMs: -250 }), "--calibration-ms", "120")).toEqual({ calibrationMs: 120, calibrationSource: "argument" });
       expect(await manifest(captureFolder())).toEqual({ calibrationMs: 0, calibrationSource: "none" });
     } finally { console.log = log; }
-  }, 30_000);
+  });
 
   test("missing ffprobe fails explicitly instead of looking like a missing marker", () => {
     const emptyPath = mkdtempSync(join(tmpdir(), "walkthrough-no-tools-"));
