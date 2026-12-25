@@ -256,7 +256,7 @@ def ask_checks(home, now, alive):
     check("ask: the model runs with no tools, no settings and no saved session", out == {"answer": "ok", "runs": []} and after("--tools") == "" and after("--setting-sources") == "" and "--no-session-persistence" in cmd and "--strict-mcp-config" in cmd and captured["input"] == "PROMPT")
     check("ask: the command's usage-limit reply is recognised", limit == "quota")
 
-    server = monitor.ThreadingHTTPServer(("127.0.0.1", 0), monitor.Handler)
+    server = monitor.LocalServer(("127.0.0.1", 0), monitor.Handler)
     port = server.server_address[1]
     keep = (monitor.Handler.home, monitor.Handler.hosts, monitor.Handler.asker)
     monitor.Handler.home, monitor.Handler.hosts = home, (f"127.0.0.1:{port}",)
@@ -323,7 +323,20 @@ def launcher_checks(home):
             code, text = ui("stop")
         check("launcher: stop ends the monitor it found", code == 0 and text == "Stopped." and ping() is None, text)
 
-        other = monitor.ThreadingHTTPServer(("127.0.0.1", port), type("Other", (monitor.BaseHTTPRequestHandler,), {"do_GET": lambda self: (self.send_response(200), self.send_header("Content-Length", "2"), self.end_headers(), self.wfile.write(b"hi")), "log_message": lambda *a: None}))
+        # With slow DNS, a name lookup can outlast the time the launcher waits for the monitor.
+        # Here any lookup ends the process that asks, so one made before listening fails at once.
+        with open(os.path.join(state, "sitecustomize.py"), "w") as f:
+            f.write("import os, socket\n\ndef lookup(*args):\n    os.write(2, b'A host name was looked up.\\n')\n    os._exit(7)\n\nsocket.gethostbyaddr = lookup\n")
+        env["PYTHONPATH"] = state
+        trap = subprocess.run([sys.executable, "-c", "import socket; socket.getfqdn('127.0.0.1')"], capture_output=True, env=env, timeout=30)
+        try:
+            code, text = ui("--no-open", "--home", home, "--no-ask")
+            check("launcher: the monitor starts without looking up a host name", trap.returncode == 7 and code == 0 and bool(ping()), f"{trap.returncode} {text}")
+        finally:
+            ui("stop")
+            del env["PYTHONPATH"]
+
+        other = monitor.LocalServer(("127.0.0.1", port), type("Other", (monitor.BaseHTTPRequestHandler,), {"do_GET": lambda self: (self.send_response(200), self.send_header("Content-Length", "2"), self.end_headers(), self.wfile.write(b"hi")), "log_message": lambda *a: None}))
         threading.Thread(target=other.serve_forever, daemon=True).start()
         try:
             opened = ui("--no-open", "--home", home)
