@@ -420,7 +420,9 @@
     "docs/demo-studio.md",
     "scripts/test_studio.py",
     "scripts/test_deliver_request_check.py",
-    "scripts/test_shape_page_check.py"
+    "scripts/test_shape_page_check.py",
+    "scripts/test_update_gate.py",
+    "scripts/update_gate.py"
   ],
   "reviewedBinaryAssets": {
     "packages/demo/covers/art/alpine-silence.webp": {
