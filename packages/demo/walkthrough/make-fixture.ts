@@ -21,6 +21,10 @@ const centre = (b: typeof OPEN) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 export const SKEW_MS = 300;
 const FLASH_S = 0.4;
 const at = (videoMs: number) => videoMs + SKEW_MS;
+// How tests encode their synthetic recordings: timing fidelity, not slow offline VP8 search. One thread, because
+// libvpx's threads spin while they wait for each other: with the default, the recording below took about 110 s
+// of processor time on an 18-core Mac, against 4 s.
+export const VP8 = ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "1", "-b:v", "1M"];
 
 export const fixtureSteps: Step[] = [
   { id: "open", caption: "Open the form", kind: "action", startMs: at(1000), endMs: at(3000), clicks: [{ tMs: at(2500), ...centre(OPEN), box: OPEN }], shot: "shots/01-open.png" },
@@ -47,8 +51,7 @@ export function makeFixture(dirArg: string): string {
     box({ x: 0, y: 0, w: W, h: H }, "black", 0, FLASH_S - 0.01), // the sync flash
   ].join(",");
   const video = join(dir, "video.webm");
-  // This synthetic block/flash fixture needs timing fidelity, not slow offline VP8 search.
-  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=0xf4f6fa:s=${W}x${H}:d=${SECONDS}:r=25`, "-vf", filters, "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", video]);
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `color=c=0xf4f6fa:s=${W}x${H}:d=${SECONDS}:r=25`, "-vf", filters, ...VP8, video]);
   const shotAt: Record<string, number> = { open: 2.0, save: 4.5, saving: 6.0, done: 11.5 };
   for (const step of fixtureSteps) {
     execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(shotAt[step.id]), "-i", video, "-frames:v", "1", join(dir, step.shot!)]);

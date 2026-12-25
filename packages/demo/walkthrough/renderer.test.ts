@@ -1,4 +1,4 @@
-import {test,expect} from 'bun:test';
+import {setDefaultTimeout,test,expect} from 'bun:test';
 import {execFileSync} from 'node:child_process';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -9,6 +9,10 @@ import {writeProject,snapshot} from '../renderer/backends/hyperframes';
 import {interpolate,Easing} from '../renderer/src/frame';
 import {makeFixture} from './make-fixture';
 import {main as renderWalkthrough} from './render-walkthrough';
+
+// These tests run real encoders, probes and browsers. The limit stops one that hangs and times nothing: on a Mac
+// busy with other work, a test that takes 2 s needed more than 45.
+setDefaultTimeout(300_000);
 
 test('independent frame math clamps both ends and retains eased endpoints',()=>{
   expect(interpolate(-5,[0,10],[2,12],{extrapolateLeft:'clamp'})).toBe(2);
@@ -53,7 +57,7 @@ test('backend failures preserve an existing artifact and clean staged output',as
     expect(result.renderer).toEqual({id:'test-backend',version:'2',contract:1});
     expect(readdirSync(root).sort()).toEqual(['capture','previous.mp4']);
   }finally{rmSync(root,{recursive:true,force:true});}
-},30_000); // makeFixture encodes a real video, which can exceed Bun's 5-second default under CPU load.
+});
 
 test('failed evidence never reaches a backend or changes its destination',async()=>{
   const root=mkdtempSync(join(tmpdir(),'aaron-render-before-backend-'));
@@ -87,7 +91,7 @@ test('real browser seeks source footage instead of exporting its black sync fram
     expect(values[1][0]).toBeGreaterThan(210);expect(values[1][0]).toBeLessThan(240);
     expect(readFileSync(join(project,'index.html'),'utf8')).toContain('data-no-timeline');
   }finally{rmSync(root,{recursive:true,force:true});}
-},45000);
+});
 
 test('snapshot waits for the runtime clock and asynchronous registered frame sources',async()=>{
   const root=mkdtempSync(join(tmpdir(),'aaron-render-clock-'));
@@ -111,7 +115,7 @@ window.__hyperframes.registerFrameSource({element,ready:Promise.resolve(),render
     const colors=JSON.parse(execFileSync(python,['-c','from PIL import Image;import json,sys;print(json.dumps(Image.open(sys.argv[1]).convert("RGB").getcolors(10000)))',out],{encoding:'utf8'}));
     expect(colors).toEqual([[10000,[17,24,39]]]);
   }finally{rmSync(root,{recursive:true,force:true});}
-},45000);
+});
 
 
 test('HyperFrames preview renders both the representative and dense-caption frames',async()=>{
@@ -132,4 +136,4 @@ test('HyperFrames preview renders both the representative and dense-caption fram
     const python=process.env.AARON_DEMO_TEST_PYTHON??(process.platform==='win32'?'python':'python3');
     execFileSync(python,['-c','from PIL import Image,ImageChops;import sys;a=Image.open(sys.argv[1]).convert("RGB");b=Image.open(sys.argv[2]).convert("RGB");assert a.size==b.size==(1920,1080);assert ImageChops.difference(a,b).getbbox()',body,dense]);
   }finally{rmSync(root,{recursive:true,force:true});}
-},120000);
+});
