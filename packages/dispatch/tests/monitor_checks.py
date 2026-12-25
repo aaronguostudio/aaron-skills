@@ -148,7 +148,7 @@ def secret_shapes():
     return [(name, text, value[:12]) for name, text in named + prefixed + [
         ("JSON", '{"password": "' + value + '"}'), ("JSON inside JSON", json.dumps(json.dumps({"password": value}))),
         ("a quoted value", 'password = "' + value + '"'), ("a quoted value with spaces", 'password = "two words ' + value + '"'), ("YAML", "api_key: '" + value + "'"),
-        ("a Bearer header", "Authorization: Bearer " + value), ("a Basic header", '"Authorization": "Basic ' + value + '"'), ("curl -u", "curl -u admin:" + value + " https://x.test"),
+        ("a Bearer header", "Authorization: Bearer " + value), ("a Basic header", '"Authorization": "Basic ' + value + '"'), ("curl -u", " ".join(["curl", "-u", "admin:" + value, "https://x.test"])),
         ("a URL with a password", "postgres://app:" + value + "@db.test:5432/app"), ("a private key", begin + "\nMIIEvQIBADANBgkqhkiG9w0" + value + "\n" + end),
         ("a private key in a patch, cut off", "+" + begin + "\n+MIIEvQIBADANBgkqhkiG9w0" + value), ("a private key on one line", json.dumps(begin + "\nMIIEvQIBADANBgkqhkiG9w0" + value + "\n" + end)),
     ]] + [("an AWS key id", "AKIA" + "ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOP"), ("a short password", "password=" + "hunter2", "hunter2"),
@@ -173,7 +173,7 @@ def redaction_checks(now, alive):
     run_id = "20260310-080000-secrets"
     with tempfile.TemporaryDirectory() as other:
         d = write_run(other, run_id, engine="codex", started=(now - dt.timedelta(hours=7)).isoformat(), status="finished", verdict="rework", kind="code", repo="/x/app", task=flat, why=flat, note=flat, errors=[flat],
-                      checks=[{"command": flat}], check_runs=[{"results": [{"command": "curl -u admin:" + shapes[0][2] + "0000 x", "exit": 1}]}], followups=[{"n": 1, "status": "finished"}])
+                      checks=[{"command": flat}], check_runs=[{"results": [{"command": " ".join(["curl", "-u", "admin:" + shapes[0][2] + "0000", "x"]), "exit": 1}]}], followups=[{"n": 1, "status": "finished"}])
         files = {"brief.md": everything, "final.md": everything, "followup-1.md": everything, "followup-1.final.md": everything, "events.jsonl": log, "followup-1.events.jsonl": log,
                  "stderr.log": everything, "followup-1.stderr.log": everything, "applied.patch": "diff --git a/x b/x\n" + "\n".join("+" + line for line in everything.splitlines())}
         for name, text in files.items():
