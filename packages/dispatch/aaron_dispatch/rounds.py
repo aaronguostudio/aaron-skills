@@ -66,6 +66,21 @@ def unheld(marker: Path, seconds: float = 0) -> bool:
         return True
 
 
+def signal_group(group: int, sig: int) -> None:
+    """Send `sig` to a process group. One that has already ended needs none. macOS says so with EPERM
+    when all that is left of the group has exited and waits to be reaped (Z in ps) or is on its way out
+    (E), so a refusal is an error only while something in the group still runs."""
+    try:
+        os.killpg(group, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        listed = subprocess.check_output(["ps", "-A", "-o", "pgid=,stat="], text=True)
+        if any(int(pgid) == group and not {"Z", "E"} & set(state)
+               for pgid, state in map(str.split, listed.splitlines())):
+            raise
+
+
 def run_process(cmd: str | list[str], worktree: Path, timeout: int, stdout, stderr,
                 stdin_text: str | None = None, *, shell: bool = False,
                 base_env: dict[str, str] | None = None, stop: Path | None = None,
@@ -124,14 +139,14 @@ def run_process(cmd: str | list[str], worktree: Path, timeout: int, stdout, stde
                     except subprocess.TimeoutExpired:
                         stdin_text = None  # communicate resumes the original input on retry
                 if own_group:
-                    os.killpg(proc.pid, signal.SIGTERM)
+                    signal_group(proc.pid, signal.SIGTERM)
                 else:
                     proc.terminate()
                 try:
                     return proc.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     if own_group:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                        signal_group(proc.pid, signal.SIGKILL)
                     else:
                         proc.kill()
                     return proc.wait()
@@ -147,10 +162,7 @@ def run_process(cmd: str | list[str], worktree: Path, timeout: int, stdout, stde
                 # running would go on writing in the worktree with nothing to show for it (a child that
                 # closed the marker is not found later). A process meant to outlive it starts a session
                 # of its own.
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                signal_group(proc.pid, signal.SIGKILL)
             elif killed:
                 proc.kill()
             if guard is not None:  # while the lock is still held: the guard never sees it free
