@@ -24,7 +24,7 @@ named by `AARON_DISPATCH_PLUGINS` (separated like `PATH`), otherwise in
 `~/.config/aaron-skills/dispatch/plugins`. With no plugin the engine works with the two built-in
 engines, and asking for another names the engines there are and where plugins go. The interface is
 described at the top of `packages/dispatch/aaron_dispatch/adapters/__init__.py`: an adapter class for
-an engine, and functions for nine hook points.
+an engine, and functions for ten hook points.
 
 The state directory, `<state>` below, is `~/.agent-dispatch`. `AARON_DISPATCH_HOME` names another;
 `AGENT_DISPATCH_HOME` is read when that is not set.
@@ -54,8 +54,9 @@ A run that was refused creates nothing: no run directory, no worktree, no branch
 
 An engine can stop in the middle of a round: a usage limit, an outage, a timeout or a `stop`. The
 run keeps what the round did. The worktree holds the files it changed, the record holds the
-session, and the events file holds what it wrote. `run` and `followup` then return 75 (124 for a
-timeout) and print the ways to go on:
+session if the worker returned one, and the events file holds what it wrote. Read the final
+command status before issuing a second command. A plugin may already have resumed the session.
+If the run is still interrupted, inspect `status` and `diff` and choose a recovery path:
 
 - `followup RUN --resume` carries on in the same session, once the engine can work again. The
   engine is told the round was cut off and that the step it was on may be half done. The round is
@@ -69,6 +70,15 @@ timeout) and print the ways to go on:
   `--base`, `--with-dirty` and `--of` are refused. A review is not taken over: start it again with
   `--of`. The first run stays, to be given its own verdict.
 - `clean RUN --verdict unavailable` remains for a run with nothing worth keeping.
+
+A plugin can say that a run cut off by a limit or an outage is able to work again at once, for
+example on another account (the `carry_on` hook, asked when the round ended `rate_limited` or
+`unavailable` and the run has a session). The command then prints one line that starts
+`carrying on by itself`, resumes the session in the same run as `followup RUN --resume` would,
+with the fields the plugin named, and returns that round's exit code. The round is an ordinary
+follow-up record with `resume: true` and those fields. A command does this at most once: when the
+resumed round is cut off too, it returns 75 and prints the ways to go on. With no plugin, or no
+answer, nothing changes.
 
 The same holds when it is the dispatcher that stops: the `run` or `followup` process was killed,
 crashed, or its session or the machine went away. A dispatcher holds its run's lock
@@ -282,7 +292,8 @@ full access and host test needs, including profile defaults. The agent inherits 
 
 ## Exit codes
 
-`run` and `followup` return the code for the status their round ended with.
+`run` and `followup` return the exit code of the last round started by the command. After an
+automatic resume, `run --json` reports that round's status under the original run ID.
 
 | Status | Exit code | Meaning |
 | --- | --- | --- |

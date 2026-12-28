@@ -37,7 +37,9 @@ the directories AARON_DISPATCH_PLUGINS names (os.pathsep separated), otherwise i
 
 Exit codes for run and followup: 0 finished, 75 rate limited or unavailable, 124 engine timeout,
 1 setup or other failure. On 75 the work so far is kept: resume it or hand it to another engine, as
-the output says. What each engine last said of its usage windows is kept in limits.json (limits.py).
+the output says. When a plugin says the run can work now (on another account, say), the command resumes
+the cut-off round itself, once, and returns that round's code. What each engine last said of its usage
+windows is kept in limits.json (limits.py).
 Runs live in ~/.agent-dispatch (override with AARON_DISPATCH_HOME, or AGENT_DISPATCH_HOME).
 Engines run with AGENT_DISPATCH_RUN set; run and followup refuse inside one, so a dispatched engine
 never dispatches further. The contract is docs/dispatch-contract.md.
@@ -133,6 +135,28 @@ def next_steps(meta: dict, status: str) -> str:
                       "      only if nothing here is worth keeping"])
 
 
+def refusal(adapter, meta: dict) -> str | None:
+    """Why no round of this run can start now, or None."""
+    return adapter.unavailable(meta.get("model"), meta) or limits.refusal(adapter.limit_key(meta), meta["engine"])
+
+
+def carry_on(meta: dict, status: str, timeout: int | None) -> int | None:
+    """A limit or an outage cut a round off and a plugin says the run can work now if these fields change
+    (another account, say): start the round `followup RUN --resume` would, with them, and return its exit
+    code. None when no plugin answers, or when a round could not start with what one answered: the
+    command then ends as it did before plugins were asked. The caller holds the run across both rounds
+    (`run` its lock, `followup` its claim). The round started here is never carried on in turn, so a
+    command adds at most one, and two accounts that are both out cannot hand a run back and forth."""
+    fields = next(filter(None, adapters.call("carry_on", meta, status)), None)
+    if not fields or refusal(adapters.get(meta["engine"]), {**meta, **fields}):
+        return None
+    print(f"carrying on by itself: {meta['engine']} stopped ({status}) but can work now with "
+          + ", ".join(f"{key}={value}" for key, value in fields.items()) + "; the same session resumes",
+          flush=True)
+    resume = ["followup", meta["id"], "--resume", *(["--timeout", str(timeout)] if timeout else [])]
+    return followup_round(build_parser().parse_args(resume), fields)
+
+
 def working_on(key: str) -> int:
     """How many runs are working on the usage windows of key right now."""
     return sum(1 for m in records() if m.get("status") == "running"
@@ -140,8 +164,9 @@ def working_on(key: str) -> int:
 
 
 def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None = None,
-               clarification: bool = False, extra: dict | None = None) -> int:
+               clarification: bool = False, extra: dict | None = None, carry: bool = True) -> int:
     started = now()
+    asked = timeout  # what the command was given: a round it adds by itself gets the same
     adapter = adapters.get(meta["engine"])
     prefix = f"followup-{followup}." if followup else ""
     final = out / f"{prefix}final.md"
@@ -224,6 +249,10 @@ def run_engine(out: Path, meta: dict, timeout: int | None, followup: int | None 
     if status != "finished":
         print("---- errors ----\n" + ("\n".join(errors) or stderr_text[-1500:]))
     adapters.call("round_end", meta, status, "\n".join([*errors, stderr_text]), ended)
+    if carry and exit_code == EXIT_RETRY and meta.get("session"):
+        # From here on the record is the file: `meta` is the round that was cut off.
+        if (carried := carry_on(meta, status, asked)) is not None:
+            return carried
     if exit_code == EXIT_RETRY or (status == "timeout" and meta.get("session")):
         print("---- next ----\n" + next_steps(meta, status)
               + "".join(filter(None, adapters.call("next_hint", meta, status))))
@@ -252,7 +281,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         with redirect_stdout(sys.stderr if args.json else sys.stdout):
             code = start_round(args, out, meta, brief, builder)
         if args.json:
-            machine.show_run(meta, True)
+            machine.show_run(load_meta(out), True)  # as it stands now: the command may have added a round
         return code
 
 
@@ -384,7 +413,9 @@ def cmd_followup(args: argparse.Namespace) -> int:
         return followup_round(args)
 
 
-def followup_round(args: argparse.Namespace) -> int:
+def followup_round(args: argparse.Namespace, carried: dict | None = None) -> int:
+    """One more round in the run's session. carried: the fields a plugin's carry_on answered with, when
+    the command that was cut off starts this round by itself."""
     out = run_dir(args.run)
     meta = load_meta(out)
     if meta["engine"] not in adapters.ADAPTERS:
@@ -409,10 +440,11 @@ def followup_round(args: argparse.Namespace) -> int:
     fields: dict = {}
     for added in adapters.call("before_followup", args, meta):
         fields.update(added or {})
+    fields.update(carried or {})
     meta.update(fields)  # kept only once the round is created below
     adapter = adapters.get(meta["engine"])
     limit_key = adapter.limit_key(meta)
-    if reason := adapter.unavailable(meta.get("model"), meta) or limits.refusal(limit_key, meta["engine"]):
+    if reason := refusal(adapter, meta):
         print(f"status unavailable\n---- errors ----\n{reason}\n---- next ----\nwait until it clears, "
               "or finish the work another way.", flush=True)
         return EXIT_RETRY
@@ -441,7 +473,7 @@ def followup_round(args: argparse.Namespace) -> int:
         meta.update(status="running", pid=os.getpid())
         save_meta(out, meta)
         return run_engine(out, meta, args.timeout, followup=n, clarification=args.clarification,
-                          extra={**fields, **({"resume": True} if args.resume else {})})
+                          extra={**fields, **({"resume": True} if args.resume else {})}, carry=carried is None)
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -627,10 +659,7 @@ def engine_name(value: str) -> str:
         f"plugins: put a plugin's .py file in {' or '.join(map(str, adapters.plugin_dirs())) or 'a plugin directory'}")
 
 
-def main() -> int:
-    if sys.argv[1:2] == ["retro"]:
-        supervise.heal()
-        return retro.main(sys.argv[2:])
+def build_parser() -> argparse.ArgumentParser:
     launched_as = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(prog=launched_as if launched_as == "aaron-dispatch" else "agent-dispatch",
                                      description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -737,7 +766,14 @@ def main() -> int:
     review.add_argument("--print", action="store_true", help="print only; do not write reviews/<date>.md")
     review.set_defaults(func=cmd_review)
     sub.add_parser("retro", add_help=False, help="report where one task's effort went (see `retro --help`)")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    if sys.argv[1:2] == ["retro"]:
+        supervise.heal()
+        return retro.main(sys.argv[2:])
+    args = build_parser().parse_args()
     supervise.heal()
     return args.func(args)
 

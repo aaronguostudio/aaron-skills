@@ -27,7 +27,11 @@ call = dict(argv=args, cwd=os.getcwd(), stdin=stdin, dispatch_run=os.environ.get
             env={k: v for k, v in os.environ.items() if k.startswith(("ANTHROPIC_", "CLAUDE", "USE_"))})
 with open(os.environ['CALL_LOG'], 'a') as log:
     print(json.dumps(call), file=log)
-reply = json.loads(os.environ['REPLY'])
+queue = Path(os.environ['REPLY_QUEUE'])
+waiting = queue.read_text().splitlines() if queue.exists() else []
+if waiting:  # one reply per call while any are queued; REPLY answers once they are used up
+    queue.write_text(''.join(line + '\\n' for line in waiting[1:]))
+reply = json.loads(waiting[0] if waiting else os.environ['REPLY'])
 for event in reply.get('events', []):
     print(json.dumps(event), flush=True)
 print(reply.get('stderr', ''), file=sys.stderr)
@@ -61,8 +65,8 @@ class DispatchBase(unittest.TestCase):
         env = patch.dict(os.environ, HOME=str(self.root), AGENT_DISPATCH_HOME=str(self.state),
                          AGENT_DISPATCH_RUN="",
                          PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
-                         CALL_LOG=str(self.calls), REPLY="{}", TMPDIR=str(self.tmp),
-                         AARON_DISPATCH_PLUGINS=str(self.root / "no-plugins"),
+                         CALL_LOG=str(self.calls), REPLY="{}", REPLY_QUEUE=str(self.root / "replies.jsonl"),
+                         TMPDIR=str(self.tmp), AARON_DISPATCH_PLUGINS=str(self.root / "no-plugins"),
                          GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         env.start()
         self.addCleanup(env.stop)
@@ -136,6 +140,10 @@ class DispatchBase(unittest.TestCase):
 
     def reply(self, **kwargs):
         os.environ["REPLY"] = json.dumps(kwargs)
+
+    def replies(self, *replies):
+        """One reply per engine call from now on, in this order: what two rounds of one command get."""
+        (self.root / "replies.jsonl").write_text("".join(json.dumps(reply) + "\n" for reply in replies))
 
     def last_call(self):
         return json.loads(self.calls.read_text().splitlines()[-1])

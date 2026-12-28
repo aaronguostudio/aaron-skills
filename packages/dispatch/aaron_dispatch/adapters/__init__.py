@@ -19,6 +19,12 @@ import and is not loaded itself. A plugin registers adapters, and functions for 
     before_followup(args, meta) -> dict   refuse (sys.exit) or adjust a follow-up before its round is
                                       created; the dict is added to the run record and to the round's own
     round_end(meta, status, diagnostics, ended)   a round of any engine ended
+    carry_on(meta, status) -> dict    a limit or an outage cut a round off (status rate_limited or
+                                      unavailable) and the run has a session: return the fields to change
+                                      on the run record (another account, say) if it can work again at
+                                      once with them, else nothing. The first answer is used: the command
+                                      then resumes the session itself, once, as `followup RUN --resume`
+                                      would, and before_followup sees the run as it was cut off
     next_hint(meta, status) -> str    text added to the "---- next ----" hint of an unavailable engine
     review_section(home, since) -> list[str]      lines for the review report, after its runs section
 """
@@ -118,7 +124,7 @@ class Adapter:
 ADAPTERS: dict[str, Adapter] = {}
 HOOKS: dict[str, list] = {name: [] for name in (
     "run_options", "before_run", "dispatch_start", "before_create", "followup_options", "before_followup",
-    "round_end", "next_hint", "review_section")}
+    "round_end", "carry_on", "next_hint", "review_section")}
 PLUGINS: list = []  # the plugin modules that were loaded
 
 

@@ -387,3 +387,174 @@ class SeatTest(Base):
                  expected=75)
         self.reply(events=worked(0.3, self.soon, session="b-2"))
         self.assertEqual(self.start("seated", "--seat", "b", name="open")["status"], "finished")
+
+
+# The two seats again, with a plugin that says a run cut off on one seat can go on at once on the
+# other, for the statuses CARRY_ON lists. It notes each time it is asked, and whether the run's lock
+# is held between the two rounds: when it is asked, and when the resumed round is about to be created.
+CARRY = SEATS + '''
+import fcntl, os
+from aaron_dispatch.state import RUNS
+
+def note_lock(point, meta):
+    fd = os.open(RUNS / meta["id"] / ".lock", os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        held = "free"
+    except BlockingIOError:
+        held = "held"
+    finally:
+        os.close(fd)
+    with open(os.environ["ASKED"] + ".locks", "a") as log:
+        log.write(point + " " + held + "\\n")
+
+@adapters.hook("carry_on")
+def other_seat(meta, status):
+    note_lock("asked", meta)
+    with open(os.environ["ASKED"], "a") as log:
+        log.write(status + " " + str(meta.get("seat")) + "\\n")
+    if status in os.environ.get("CARRY_ON", "").split(","):
+        return {"seat": "b" if meta.get("seat") == "a" else "a"}
+
+@adapters.hook("before_followup")
+def before_round(args, meta):
+    if args.resume:
+        note_lock("resuming", meta)
+'''
+OUTAGE = [{"type": "system", "subtype": "init", "session_id": "lim-1", "model": "claude-test"},
+          {"type": "result", "is_error": True, "result": "503 service unavailable", "session_id": "lim-1"}]
+
+
+class CarryOnTest(Base):
+    def setUp(self):
+        super().setUp()
+        plugins = self.root / "plugins"
+        plugins.mkdir()
+        (plugins / "seats.py").write_text(CARRY)
+        self.asked_log = self.root / "asked.txt"
+        os.environ.update(AARON_DISPATCH_PLUGINS=str(plugins), ASKED=str(self.asked_log), CARRY_ON="rate_limited")
+        self.addCleanup(os.environ.pop, "CARRY_ON", None)
+        self.addCleanup(os.environ.pop, "ASKED", None)
+        self.dispatch = support.load_engine()
+        self.cut_reply = dict(events=limit_hit(self.gone), edit="half\n", exit=1)
+        self.done_reply = dict(events=worked(0.3, self.soon, said="Finished the tests."))
+
+    def asked(self):
+        return self.asked_log.read_text().splitlines() if self.asked_log.exists() else []
+
+    def locks(self):
+        return Path(str(self.asked_log) + ".locks").read_text().splitlines()
+
+    def all_calls(self):
+        return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+    def test_a_run_cut_off_at_a_limit_finishes_in_the_same_command_when_a_plugin_says_it_can_go_on(self):
+        self.replies(self.cut_reply, self.done_reply)
+        meta = self.start("seated", "--timeout", "30", name="cut")
+        first, second = self.all_calls()
+        self.assertNotIn("--resume", first["argv"])
+        self.assertEqual(second["argv"][second["argv"].index("--resume") + 1], "lim-1")
+        self.assertIn("cut off", second["stdin"])
+        self.assertIn(LIMIT_TEXT, second["stdin"])
+        self.assertEqual(self.asked(), ["rate_limited a"])
+        self.assertEqual(self.locks(), ["asked held", "resuming held"])  # `run` kept the run between the rounds
+        # The record: the first round as it ended, then an ordinary resumed round on the other seat.
+        self.assertEqual((meta["status"], meta["seat"], meta["session"], meta["engine_exit"], meta["errors"]),
+                         ("finished", "b", "lim-1", 1, [LIMIT_TEXT]))
+        record, = meta["followups"]
+        self.assertEqual((record["n"], record["resume"], record["seat"], record["status"], record["timeout_seconds"]),
+                         (1, True, "b", "finished", 30))
+        self.assertEqual((self.out / "followup-1.final.md").read_text(), "Finished the tests.\n")
+        self.assertEqual(json.loads((self.state / "limits.json").read_text())["seated:b"]["windows"]["five_hour"]["used"], 0.3)
+        # One line says what happened, and the advice for a round nobody carried on is not printed.
+        line, = [text for text in self.stdout.splitlines() if "carrying on by itself" in text]
+        self.assertIn("seat=b", line)
+        self.assertIn("rate_limited", line)
+        self.assertNotIn("---- next ----", self.stdout)
+        self.assertLess(self.stdout.index("status rate_limited"), self.stdout.index(line))
+        self.assertLess(self.stdout.index(line), self.stdout.index("status finished"))
+        self.assertIn("Finished the tests.", self.stdout)
+        # Nobody corrected anything, and the round is not one of the two fixes --premise counts.
+        self.assertEqual(meta["metrics"]["rework"], {"followup_corrections": 0, "recorded": False})
+        self.brief.write_text("Fix the boundary.\n")
+        self.reply(events=worked(0.3, self.soon))
+        for _ in range(2):  # the run is free again: the command let go of it
+            self.cli("followup", meta["id"], "--brief", self.brief)
+        self.assertIn("needs --premise", self.cli("followup", meta["id"], "--brief", self.brief, expected=1))
+        self.assertEqual([item.get("resume") for item in self.meta()["followups"]], [True, None, None])
+
+    def test_without_an_answer_from_a_plugin_a_cut_off_round_ends_the_command_as_before(self):
+        self.replies(self.cut_reply, self.done_reply)
+        with patch.dict(os.environ, CARRY_ON=""):
+            meta = self.start("seated", name="cut", expected=75)
+        self.assertEqual((self.engine_calls(), meta["status"], meta["seat"]), (1, "rate_limited", "a"))
+        self.assertNotIn("followups", meta)
+        self.assertEqual(self.asked(), ["rate_limited a"])
+        self.assertNotIn("carrying on", self.stdout)
+        advice = self.stdout.split("---- next ----")[1]
+        self.assertIn(f"followup {meta['id']} --resume", advice)
+        self.assertTrue(advice.rstrip().endswith("or move it to the other seat"), advice)
+        # The neighbors: a round with no session, and one that ran out of time, are not a plugin's to carry on.
+        self.replies(dict(events=[{"type": "result", "is_error": True, "result": LIMIT_TEXT}], exit=1))
+        self.start("seated", name="never", expected=75)
+        self.replies(dict(events=limit_hit(self.gone)[:1], delay=5))
+        with patch.dict(os.environ, CARRY_ON="rate_limited,timeout"):
+            self.start("seated", "--timeout", "1", name="slow", expected=124)
+        self.assertEqual((self.asked(), self.engine_calls()), (["rate_limited a"], 3))
+
+    def test_a_second_limit_in_the_round_that_carried_on_ends_the_command(self):
+        # Both seats are out, and the plugin would send the run back and forth for ever.
+        self.replies(self.cut_reply, dict(events=limit_hit(self.gone), exit=1), self.done_reply)
+        meta = self.start("seated", name="both", expected=75)
+        self.assertEqual((self.engine_calls(), self.asked()), (2, ["rate_limited a"]))
+        record, = meta["followups"]
+        self.assertEqual((meta["status"], meta["seat"], record["resume"], record["status"]),
+                         ("rate_limited", "b", True, "rate_limited"))
+        self.assertEqual(self.stdout.count("carrying on by itself"), 1)
+        self.assertEqual(self.stdout.count("---- next ----"), 1)
+        self.assertIn(f"followup {meta['id']} --resume", self.stdout.split("---- next ----")[1])
+        # The next command is a new one: asked to resume, it gets the reply that was waiting.
+        self.cli("followup", meta["id"], "--resume")
+        self.assertEqual((self.meta()["status"], self.engine_calls()), ("finished", 3))
+
+    def test_a_follow_up_cut_off_by_an_outage_carries_on_the_same_way(self):
+        self.reply(events=worked(0.2, self.soon))
+        meta = self.start("seated", name="first")
+        self.assertEqual(self.asked(), [])  # a round that finished asks nobody
+        self.brief.write_text("Rename the flag.\n")
+        self.replies(dict(events=OUTAGE, exit=1), self.done_reply)
+        with patch.dict(os.environ, CARRY_ON="unavailable"):
+            output = self.cli("followup", meta["id"], "--brief", self.brief, "--timeout", "40")
+        self.assertIn("carrying on by itself", output)
+        self.assertEqual((self.asked(), self.engine_calls()), (["unavailable a"], 3))
+        self.assertEqual(self.locks(), ["asked held", "resuming held"])  # and so did `followup`
+        asked, resumed = self.meta()["followups"]
+        self.assertEqual((asked["status"], asked.get("resume"), asked.get("seat")), ("unavailable", None, None))
+        self.assertEqual((resumed["n"], resumed["status"], resumed["resume"], resumed["seat"], resumed["timeout_seconds"]),
+                         (2, "finished", True, "b", 40))
+        self.assertIn("503 service unavailable", self.last_call()["stdin"])
+        self.assertNotIn("Rename the flag.", self.last_call()["stdin"])  # the session already has the brief
+        self.assertEqual(self.meta()["metrics"]["rework"]["followup_corrections"], 1)
+
+    def test_json_output_is_one_document_that_reports_the_round_that_carried_on(self):
+        self.replies(self.cut_reply, self.done_reply)
+        self.start("seated", "--json", name="machine")
+        self.assertEqual(json.loads(self.stdout), {"id": self.meta()["id"], "status": "finished"})
+        self.assertIn("carrying on by itself", self.stderr)
+        self.assertEqual(self.engine_calls(), 2)
+
+    def test_an_answer_the_engine_cannot_act_on_now_is_no_answer(self):
+        shut = {"read_at": int(time.time()), "windows": {"five_hour": {"used": 1.01, "resets_at": self.soon,
+                                                                       "status": "rejected"}}}
+        self.state.mkdir(exist_ok=True)
+        (self.state / "limits.json").write_text(json.dumps({"seated:b": shut}))
+        self.replies(self.cut_reply)
+        meta = self.start("seated", name="shut", expected=75)
+        self.assertEqual((self.engine_calls(), meta["seat"], meta.get("followups")), (1, "a", None))
+        self.assertNotIn("carrying on", self.stdout)
+        self.assertIn(f"followup {meta['id']} --resume", self.stdout.split("---- next ----")[1])
+        # Told to look past the readings, the same answer starts the round.
+        self.replies(self.cut_reply, self.done_reply)
+        with patch.dict(os.environ, AARON_DISPATCH_IGNORE_LIMITS="1"):
+            meta = self.start("seated", name="past")
+        self.assertEqual((self.engine_calls(), meta["status"], meta["seat"]), (3, "finished", "b"))

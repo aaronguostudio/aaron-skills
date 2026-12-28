@@ -64,10 +64,17 @@ checks, so they do not depend on the author's memory. The run record keeps the
 brief, the baseline, every rerun and the verdict; that record is the evidence
 for the handoff note. See the engine's contract for the record's fields.
 
-A worker that stops at a usage limit, an outage or a timeout loses nothing.
-`followup RUN --resume` carries on in its session once it can work again, and
-`run --continue RUN --engine OTHER` gives the worktree and the task to another
-worker. Do not start the piece over.
+When a worker hits a limit, check the final status of the command. A host
+plugin can resume the session once within the same command. If it finished,
+verify the combined result. Sending another resume would repeat the work.
+
+For a run still interrupted, inspect `status` and `diff` before choosing a
+recovery path. Exit 75 can mean a quota limit or an outage. Follow the host's
+account and model policy. Use `followup RUN --resume` for the same session or
+`run --continue RUN --engine OTHER --kind KIND --why TEXT` to hand off the
+saved changes, brief and checks, even when the worker returned no session ID.
+For a review, use the original builder with `--of` instead. Keep the original
+worktree until you have verified the result.
 
 ## When the work returns
 
