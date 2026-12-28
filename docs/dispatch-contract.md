@@ -54,8 +54,9 @@ A run that was refused creates nothing: no run directory, no worktree, no branch
 
 An engine can stop in the middle of a round: a usage limit, an outage, a timeout or a `stop`. The
 run keeps what the round did. The worktree holds the files it changed, the record holds the
-session, and the events file holds what it wrote. `run` and `followup` then return 75 (124 for a
-timeout) and print the ways to go on:
+session if the worker returned one, and the events file holds what it wrote. Read the final
+command status before issuing a second command. A plugin may already have resumed the session.
+If the run is still interrupted, inspect `status` and `diff` and choose a recovery path:
 
 - `followup RUN --resume` carries on in the same session, once the engine can work again. The
   engine is told the round was cut off and that the step it was on may be half done. The round is
@@ -291,7 +292,8 @@ full access and host test needs, including profile defaults. The agent inherits 
 
 ## Exit codes
 
-`run` and `followup` return the code for the status their round ended with.
+`run` and `followup` return the exit code of the last round started by the command. After an
+automatic resume, `run --json` reports that round's status under the original run ID.
 
 | Status | Exit code | Meaning |
 | --- | --- | --- |
