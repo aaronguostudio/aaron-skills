@@ -79,15 +79,20 @@ def cmd_check(args):
     return int(any(r["exit"] for r in results))
 
 
-def warn_if_needed(meta):
+def problem(meta):
     if not meta.get("checks"):
         return
     last = (meta.get("check_runs") or [None])[-1]
     ended = (meta.get("followups") or [meta])[-1].get("ended")
     if not last or not ended or dt.datetime.fromisoformat(last["at"]) < dt.datetime.fromisoformat(ended):
-        print("warning: checks have not run since the latest round", file=sys.stderr)
+        return "checks have not run since the latest round"
     elif any(r["exit"] for r in last["results"]):
-        print("warning: the last check had failures", file=sys.stderr)
+        return "the last check had failures"
+
+
+def warn_if_needed(meta):
+    if reason := problem(meta):
+        print("warning: " + reason, file=sys.stderr)
 
 
 def suffix(meta):

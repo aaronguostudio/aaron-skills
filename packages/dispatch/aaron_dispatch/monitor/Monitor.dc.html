@@ -35,10 +35,18 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-ra
 <button onClick="{{ v.pick }}" aria-pressed="{{ v.on }}" style="height: 44px; padding: 0 22px; border-radius: 999px; font-size: 15px; font-weight: 500; background: {{ v.bg }}; color: {{ v.c }}">{{ v.label }}</button>
 </sc-for>
 </div>
-<div role="group" aria-label="Time range" style="flex: 1 1 200px; display: flex; justify-content: flex-end; gap: 6px">
+<div style="flex: 1 1 200px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px">
+<div role="group" aria-label="Time range" style="display: flex; gap: 6px">
 <sc-for list="{{ ranges }}" as="b" hint-placeholder-count="3">
 <button onClick="{{ b.pick }}" aria-pressed="{{ b.on }}" style="min-width: 52px; height: 44px; font-size: 14px; text-align: center; color: {{ b.c }}; border-bottom: 1px solid {{ b.u }}">{{ b.label }}</button>
 </sc-for>
+</div>
+<button onClick="{{ togglePlans }}" aria-expanded="{{ plansOpen }}" style="height: 44px; padding: 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; background: {{ plBtn.bg }}; color: {{ plBtn.c }}; border: 1px solid {{ plBtn.bd }}">
+<span>Plans</span>
+<sc-if value="{{ pl.hasNeed }}" hint-placeholder-val="{{ false }}">
+<span style="padding: 2px 8px; border-radius: 999px; background: #0B0D1E; color: #FFE14A; font-size: 12px; font-weight: 600">Needs You {{ pl.needN }}</span>
+</sc-if>
+</button>
 </div>
 </header>
 
@@ -274,11 +282,78 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-ra
 </sc-if>
 </aside>
 </sc-if>
+<sc-if value="{{ plansOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(480px, 100%); display: flex">
+<aside aria-label="Plans" style="flex: 1; min-width: 0; box-sizing: border-box; background: #0B0D1E; color: #E8EAFF; border-left: 1px solid rgba(255,255,255,.12); font-family: 'Instrument Sans', system-ui, sans-serif; padding: 22px 24px 28px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-shadow: -24px 0 60px rgba(0,0,0,.38); display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px">
+<div style="min-width: 0">
+<div style="font-size: 13px; color: #9AA0D0">Read-only · all active plans</div>
+<h2 style="margin: 6px 0 0; font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -.01em">Plans</h2>
+</div>
+<button onClick="{{ closePlans }}" aria-label="Close plans" style="flex: none; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.08); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"></path></svg></button>
+</div>
+<sc-if value="{{ pl.empty }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 20px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 16px; font-weight: 600">No active plans</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #B9BEEA">When work depends on another step, its progress appears here. Needs You only shows questions waiting for your reply.</p>
+</div>
+</sc-if>
+<sc-if value="{{ pl.hasNeed }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Needs You" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px">
+<div style="font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #FFE14A">Needs You · {{ pl.needN }}</div>
+<div style="font-size: 12.5px; color: #B9BEEA">Reply in the original chat</div>
+</div>
+<sc-for list="{{ pl.needs }}" as="q" hint-placeholder-count="1">
+<div style="padding: 14px 16px; border-radius: 12px; background: rgba(255,225,74,.08); border: 1px solid rgba(255,225,74,.32); display: flex; flex-direction: column; gap: 7px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px">
+<span style="font-size: 12.5px; font-family: ui-monospace, Menlo, monospace; color: #FFE14A; overflow-wrap: anywhere">{{ q.ref }}</span>
+<span style="font-size: 13px; color: #B9BEEA; overflow-wrap: anywhere">{{ q.title }}</span>
+</div>
+<div style="font-size: 15px; font-weight: 600; line-height: 1.4; color: #FFFFFF; overflow-wrap: anywhere">{{ q.question }}</div>
+<sc-if value="{{ q.suggestion }}" hint-placeholder-val="{{ false }}"><div style="font-size: 13.5px; line-height: 1.4; color: #E8EAFF; overflow-wrap: anywhere"><span style="color: #9AA0D0">Suggested · </span>{{ q.suggestion }}</div></sc-if>
+<sc-if value="{{ q.impact }}" hint-placeholder-val="{{ false }}"><div style="font-size: 13.5px; line-height: 1.4; color: #B9BEEA; overflow-wrap: anywhere"><span style="color: #9AA0D0">Impact · </span>{{ q.impact }}</div></sc-if>
+</div>
+</sc-for>
+</section>
+</sc-if>
+<sc-if value="{{ pl.hasItems }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<sc-for list="{{ pl.items }}" as="g" hint-placeholder-count="2">
+<section style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
+<h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #FFFFFF; min-width: 0; overflow-wrap: anywhere">{{ g.id }}</h3>
+<span style="flex: none; font-size: 12.5px; color: #9AA0D0">{{ g.prog }}</span>
+</div>
+<div style="height: 4px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden"><span style="display: block; height: 100%; width: {{ g.pct }}%; background: #6BFFB8; border-radius: 999px"></span></div>
+<ul style="list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ g.steps }}" as="st" hint-placeholder-count="4">
+<li style="padding: 9px 12px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px">
+<span style="flex: 1; min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.35; color: #E8EAFF; overflow-wrap: anywhere">{{ st.title }}</span>
+<span style="flex: none; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{ st.sBg }}; color: {{ st.sC }}">{{ st.state }}</span>
+</div>
+<sc-if value="{{ st.hasMeta }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12.5px; color: #9AA0D0">
+<sc-if value="{{ st.deps }}" hint-placeholder-val="{{ false }}"><span style="min-width: 0; overflow-wrap: anywhere">After {{ st.deps }}</span></sc-if>
+<sc-if value="{{ st.hasRun }}" hint-placeholder-val="{{ false }}"><button onClick="{{ st.open }}" style="color: #7DE3FF; font-weight: 500; text-decoration: underline; text-underline-offset: 3px">Open run</button></sc-if>
+</div>
+</sc-if>
+</li>
+</sc-for>
+</ul>
+</section>
+</sc-for>
+</div>
+</sc-if>
+</aside>
+</div>
+</sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"startView":{"editor":"enum","options":["live","flow","history","insights"],"default":"live"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  state = { view: null, range: '7d', sel: null, hover: null, metric: 'runs', fsel: null, open: null, tab: 'story', mark: null, markName: '', ask: null, ai: null };
+  state = { view: null, range: '7d', sel: null, hover: null, metric: 'runs', fsel: null, open: null, tab: 'story', mark: null, markName: '', ask: null, ai: null, plans: null };
   rng(seed) {
     return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
@@ -431,16 +506,46 @@ class Component extends DCLogic {
       aiWarn: odd.length ? 'Check before you rely on it: ' + odd.join(', ') + (odd.length === 1 ? ' is not a number' : ' are not numbers') + ' in your records.' : ''
     };
   }
+  plansView(raw, runs, open) {
+    const list = Array.isArray(raw) ? raw.filter((p) => p && typeof p === 'object') : [];
+    const hasRunId = Object.create(null);
+    if (list.length) runs.forEach((x) => { hasRunId[x.id] = 1; });
+    const pal = Object.assign(Object.create(null), {
+      done: ['rgba(107,255,184,.14)', '#6BFFB8'], running: ['rgba(125,227,255,.15)', '#7DE3FF'], review: ['rgba(169,155,255,.18)', '#C4BAFF'],
+      needs: ['rgba(255,225,74,.18)', '#FFE14A'], blocked: ['rgba(255,122,182,.16)', '#FF9AC8'], ready: ['rgba(232,234,255,.12)', '#E8EAFF'], waiting: ['rgba(255,255,255,.07)', '#B9BEEA']
+    });
+    const needs = [], items = [];
+    list.forEach((p, pi) => {
+      const pid = String(p.id || 'plan-' + (pi + 1)), rawSteps = Array.isArray(p.steps) ? p.steps.filter((st) => st && typeof st === 'object') : [], titleById = Object.create(null);
+      rawSteps.forEach((st) => { if (st.id != null && st.title) titleById[String(st.id)] = String(st.title); });
+      let doneN = 0;
+      const steps = rawSteps.map((st, si) => {
+        const sid = String(st.id || 'step-' + (si + 1)), title = String(st.title || sid), state = String(st.state || 'waiting');
+        if (state === 'done') doneN++;
+        const question = typeof st.question === 'string' ? st.question.trim() : '', suggestion = typeof st.suggestion === 'string' ? st.suggestion.trim() : '', impact = typeof st.impact === 'string' ? st.impact.trim() : '';
+        if (question && state === 'needs') needs.push({ ref: pid + '/' + sid, title, question, suggestion, impact });
+        const deps = (Array.isArray(st.after) ? st.after : []).filter((d) => d != null && String(d).trim()).map((d) => titleById[String(d)] || String(d)).join(', ');
+        const runId = st.run ? String(st.run) : '', hasRun = !!(runId && hasRunId[runId]), c = pal[state] || pal.waiting;
+        return { title, state: state === 'needs' ? 'needs you' : state, sBg: c[0], sC: c[1], deps, hasRun, hasMeta: !!(deps || hasRun), open: hasRun ? open(runId) : null };
+      });
+      items.push({ id: pid, prog: doneN + '/' + steps.length + ' done', pct: steps.length ? Math.round(doneN / steps.length * 100) : 0, steps });
+    });
+    return { needs, needN: needs.length, hasNeed: needs.length > 0, items, hasItems: items.length > 0, empty: items.length === 0 };
+  }
   renderVals() {
     const s = this.state, { E, T, runs, real, D } = this.base(), view = s.view || this.props.startView || 'live', range = s.range, sel = s.sel;
     const ws = range === '24h' ? 29 : range === '7d' ? 23 : 0, span = 30 - ws;
     const inR = runs.filter((x) => x.at >= ws), done = inR.filter((x) => x.v !== 'live'), live = runs.filter((x) => x.v === 'live');
     const th = { live: { bg: '#060818', ink: '#E8EAFF', dim: '#9AA0D0', font: "'Sora'", track: 'rgba(255,255,255,.08)', onBg: '#E8EAFF', onInk: '#060818', glow: 1, run: '#FFFFFF', fail: '#565C8E' }, flow: { bg: '#EEF0F6', ink: '#14162B', dim: '#5B6079', font: "'Instrument Sans'", track: '#E0E3EC', onBg: '#14162B', onInk: '#FFFFFF', glow: 0, run: '#14162B', fail: '#A9AEC2' }, history: { bg: '#1E2EF0', ink: '#FFFFFF', dim: '#D5D9FF', font: "'Bricolage Grotesque'", track: 'rgba(255,255,255,.16)', onBg: '#FFFFFF', onInk: '#1E2EF0', glow: 0, run: '#FFE14A', fail: '#05061A' }, insights: { bg: '#FFFFFF', ink: '#1E2EF0', dim: '#4B55C8', font: "'Bricolage Grotesque'", track: 'rgba(30,46,240,.09)', onBg: '#1E2EF0', onInk: '#FFFFFF', glow: 0, run: '#1E2EF0', fail: '#B9BEEA' } }[view];
-    const markSet = s.mark ? s.mark.reduce((m, id) => { m[id] = 1; return m; }, {}) : null, openRun = s.open && runs.find((x) => x.id === s.open), open = (id) => () => { this.setState({ open: id, tab: 'story' }); if (real && !(s.det && s.det.id === id)) fetch('/api/run/' + encodeURIComponent(id)).then((r) => r.json()).then((d) => this.setState({ det: d && d.steps ? d : { id } })).catch(() => this.setState({ det: { id } })); };
+    const markSet = s.mark ? s.mark.reduce((m, id) => { m[id] = 1; return m; }, {}) : null, openRun = s.open && runs.find((x) => x.id === s.open), open = (id) => () => { this.setState({ open: id, tab: 'story', plans: false }); if (real && !(s.det && s.det.id === id)) fetch('/api/run/' + encodeURIComponent(id)).then((r) => r.json()).then((d) => this.setState({ det: d && d.steps ? d : { id } })).catch(() => this.setState({ det: { id } })); };
+    const loc = typeof location !== 'undefined' ? location : (typeof window !== 'undefined' ? window.location : null);
+    const plansOpen = s.plans !== null ? s.plans : !!(loc && loc.search && typeof URLSearchParams !== 'undefined' && new URLSearchParams(loc.search).get('plans') === '1');
+    const pl = this.plansView(D && D.plans, runs, open), plBtn = pl.hasNeed ? { bg: '#FFE14A', c: '#0B0D1E', bd: 'rgba(11,13,30,.2)' } : { bg: plansOpen ? th.onBg : th.track, c: plansOpen ? th.onInk : th.ink, bd: 'transparent' };
     const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][E.length] || String(E.length), orch = real ? D.orchestrators : 1, noneC = view === 'history' ? 'rgba(255,255,255,.32)' : 'rgba(160,170,255,.3)';
     const shown = done.filter((x) => (sel === null || x.e === sel) && (!markSet || view !== 'history' || markSet[x.id])), judged = shown.filter((x) => x.v !== 'none'), passed = shown.filter((x) => x.v === 'pass').length, hov = s.hover && runs.find((x) => x.id === s.hover);
     const out = {
       th, liveN: live.length, isLive: view === 'live', isFlow: view === 'flow', isHistory: view === 'history', isInsights: view === 'insights', showKey: view === 'live' || view === 'history', hasRun: !!openRun, run: openRun ? (real ? this.realDetail(openRun, E) : this.detail(openRun, E, T)) : null, hasNone: inR.some((x) => x.v === 'none'), noneC, closeRun: () => this.setState({ open: null }), marked: !!markSet, unmark: () => this.setState({ mark: null }),
+      pl, plBtn, plansOpen, togglePlans: () => this.setState({ plans: !plansOpen, open: !plansOpen ? null : s.open }), closePlans: () => this.setState({ plans: false }),
       clear: () => this.setState({ hover: null }), clearFlow: () => this.setState({ fsel: null }),
       views: [['live', 'Live'], ['flow', 'Flow'], ['history', 'History'], ['insights', 'Insights']].map((v) => ({ label: v[1], on: view === v[0], bg: view === v[0] ? th.onBg : 'transparent', c: view === v[0] ? th.onInk : th.ink, pick: () => this.setState({ view: v[0], hover: null, fsel: null, open: null, mark: null }) })),
       ranges: ['24h', '7d', '30d'].map((k) => ({ label: k === '24h' ? 'Today' : k, on: k === range, c: k === range ? th.ink : th.dim, u: k === range ? th.ink : 'transparent', pick: () => this.setState({ range: k, hover: null, fsel: null }) })),

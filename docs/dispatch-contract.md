@@ -399,3 +399,43 @@ nothing, and one routing-log line per verdict.
 
 Dispatch does not provide a no-secrets sandbox. `--clean-env` limits environment variables only.
 The agent's own sandbox decides which files it can read, including credentials in its home directory.
+
+## Optional plans and decisions
+
+Use a plan when the next piece needs an accepted result or a decision. Single runs keep their
+existing interface. One plan is one local file under the dispatch state directory's `plans/`.
+There is no service to start. The coordinator owns the next action.
+
+```sh
+agent-dispatch plan add album/index --title 'Index images'
+agent-dispatch plan add album/layout --title 'Check the layout'
+agent-dispatch plan ask album/cover --title 'Cover' --after index --after layout \
+  --question 'Which image should open the album?' --suggestion 'The moon' --impact 'Sets the first spread'
+agent-dispatch plan add album/proof --title 'Make the proof' --after cover
+agent-dispatch plan show album
+```
+
+- Use a short unique plan name. Step names are local to that plan. Use lowercase letters, digits,
+  underscores and hyphens. Each `--after` names a previously declared step. This rules out cycles.
+- Add `--step album/index` to a normal `run` command. The dispatcher checks readiness under the
+  same lock that guards idempotent starts. Two coordinators cannot start that step twice. Independent
+  steps can run concurrently. A `--continue` handoff inherits the step. Only the latest attempt counts.
+- A finished worker is waiting for review. Inspect the diff, run the declared checks after the last
+  round, integrate the accepted work where needed, then `clean --verdict pass --note ...`. A plan
+  requires a finished round and passing declared checks to accept a run. A verdict records judgment,
+  it does not copy files into another checkout. Choose the right base or include reviewed dirty changes.
+- A blocked attempt stays visible without asking the user. Resume or hand it off as usual. After
+  closing an unsuccessful run, `plan retry album/index` makes it ready for a fresh attempt. If doing
+  a ready step locally, record verification with `plan done album/layout 'Preview checked at both sizes'`.
+  This cannot override a linked run or answer a question.
+- Only an explicit, ready question appears in **Needs You**. Ask in the original conversation.
+  After a reply, record it with `plan answer album/cover 'Use the moon'`. Read the answer in
+  `plan show album` and include the relevant decision in the next brief. An answer does not grant
+  permission to publish, deploy or spend. Never put credentials in a plan.
+- `plan show` lists active plans. `plan show album --json` includes the history and local answers.
+  Completed plans leave the monitor automatically. To retire abandoned work after settling its
+  runs, use `plan close album`. This preserves the record and never approves any step.
+
+When `clean`, `plan done` or `plan answer` reports newly ready work, the active coordinator should
+start the eligible steps. The plan never executes queued commands or wakes a stopped coordinator.
+If interrupted, inspect the plan and resume from the current state.
