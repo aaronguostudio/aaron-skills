@@ -56,7 +56,7 @@ import time
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 
-from . import adapters, checks, limits, machine, preflight, profiles, retro, review, supervise
+from . import adapters, checks, limits, machine, plans, preflight, profiles, retro, review, supervise
 from .adapters import codex, claude  # noqa: F401  (each registers its engine)
 from .brief import contract, scope_line
 from .metrics import log_verdict, refresh_metrics, settings_label
@@ -268,10 +268,12 @@ def refuse_nested() -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     refuse_nested()
     with ExitStack() as held:  # the new run's lock, from its first record to the end of its round
-        with machine.key_lock(args.key):
+        with machine.key_lock(args.key if args.key is not None else args.step or args.continues):
             if args.key is not None:
                 for meta in records():
                     if meta.get("key") == args.key:
+                        if args.step and args.step != meta.get("step"):
+                            sys.exit("agent-dispatch: --key already belongs to another step")
                         return machine.show_run(meta, args.json)
             with redirect_stdout(sys.stderr if args.json else sys.stdout):
                 created = create_run(args, held)
@@ -294,6 +296,7 @@ def create_run(args, held: ExitStack):
         profiles.hygiene()
     builder = profiles.review_target(args) if args.of else None
     previous = profiles.continue_target(args) if args.continues else None
+    planned = plans.prepare(args, previous)
     if not args.brief and not previous:
         sys.exit("agent-dispatch: run needs --brief FILE (only a run that takes another over, --continue RUN, "
                  "can do without one)")
@@ -377,7 +380,11 @@ def create_run(args, held: ExitStack):
     meta["test_environment"] = adapter.profile(meta)
     if meta["test_needs"]:
         print(f"tests need {', '.join(meta['test_needs'])}: {args.engine} uses {meta['test_environment']}", flush=True)
+    if planned:
+        meta["step"] = planned[0]
     save_meta(out, meta)
+    if planned:
+        plans.bind(planned, run_id)
     if builder:
         brief = profiles.review_brief(builder, meta, brief)
     if previous:
@@ -608,6 +615,9 @@ def clean_run(args: argparse.Namespace) -> int:
         sys.exit("agent-dispatch: clean needs --verdict (" + "|".join(VERDICTS) + ") and --note: "
                  "what the run got right or wrong, and whether you fixed part of it yourself. "
                  "It goes into the routing log.")
+    if meta.get("step") and args.verdict == "pass" and not meta.get("verdict"):
+        if meta.get("status") != "finished" or checks.problem(meta):
+            sys.exit("agent-dispatch: finish the planned run and pass check RUN after its last round before accepting")
     # Whatever the verdict, the change outlives the worktree: a run judged rework or fail is the one
     # someone will want to look at again. Saved and verified before anything is recorded or removed.
     saved = archive(meta, path)
@@ -636,6 +646,9 @@ def clean_run(args: argparse.Namespace) -> int:
     meta.update(cleaned=now())
     save_meta(path, meta)
     print(f"removed worktree and branch for {meta['id']}; logs kept in {path}")
+    if meta.get("step"):
+        name, _ = plans.split(meta["step"])
+        plans.summary(plans.project(HOME, name, plans.load(name)))
     return 0
 
 
@@ -673,6 +686,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="; ".join(["the coding agent that does the work", *(a.summary for a in engines if a.summary)]))
     run.add_argument("--repo")
     run.add_argument("--check", action="append", default=[], metavar="CMD")
+    plans.register(sub)
+    run.add_argument("--step", metavar="PLAN/STEP", help="claim one ready plan step")
     run.add_argument("--key")
     run.add_argument("--of", metavar="RUN")
     for flag in ("no-profile", "no-baseline", "allow-unreviewed", "same-vendor", "json", "clean-env"):

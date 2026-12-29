@@ -89,6 +89,13 @@ if (!drawn) {
     assert.match(rows[1], /agents working\s*76%/);
   }));
   await step('live: the view comes back', () => view('Live', () => until(page, stat(page, 'runs'), '8')));
+  await step('plans: an empty workspace has no decision count', async () => {
+    const button = page.getByRole('button', { name: 'Plans', exact: true });
+    assert.equal(await button.count(), 1);
+    await button.click();
+    await until(page, () => page.getByText('No active plans', { exact: true }).count(), 1);
+    await page.getByRole('button', { name: 'Close plans' }).click();
+  });
   await step('panel: opening a run shows its title', async () => {
     await page.locator('aside:not([aria-label]) li button', { hasText: HOSTILE }).click();
     await until(page, text(page, 'aside[aria-label="Run detail"] h2'), HOSTILE);
@@ -100,10 +107,34 @@ if (!drawn) {
   const clocked = await open(true);
   await step('refresh: a record added on disk appears within 20 seconds of page time', async () => {
     await until(clocked, stat(clocked, 'runs'), '8');
+    // A decision, a waiting child, and a separate run. Only the decision should light up.
+    const folder = path.join(path.dirname(target), '..', 'plans');
+    fs.mkdirSync(folder);
+    const metaPath = path.join(staged, 'meta.json');
+    const run = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    fs.writeFileSync(metaPath, JSON.stringify({ ...run, step: 'album/scan' }));
+    fs.writeFileSync(path.join(folder, 'album.json'), JSON.stringify({
+      cover: { title: 'Cover', after: [], question: 'Which cover?', suggestion: 'The moon', impact: 'Print run' },
+      print: { title: 'Send proof', after: ['cover'] },
+      scan: { title: 'Scan pages', after: [], run: run.id }
+    }));
     fs.renameSync(staged, target);
     await clocked.clock.runFor(21000);
     // The redraw waits for animation frames, which the page clock only gives when it moves.
     await until(clocked, stat(clocked, 'runs'), '9', () => clocked.clock.runFor(100));
+    const need = clocked.getByRole('button', { name: /Needs You.*1/ });
+    assert.equal(await need.count(), 1);
+    await clocked.clock.resume();
+    await need.click();
+    const sheet = clocked.locator('aside[aria-label="Plans"]');
+    await sheet.waitFor();
+    const visible = await sheet.innerText();
+    for (const label of ['Which cover?', 'The moon', 'Print run', 'Send proof', 'waiting']) {
+      assert.ok(visible.toLowerCase().includes(label.toLowerCase()), label);
+    }
+    await sheet.getByRole('button', { name: 'Open run' }).click();
+    await until(clocked, text(clocked, 'aside[aria-label="Run detail"] h2'), 'Omega task');
+    assert.equal(await sheet.count(), 0);
     assert.deepEqual(clocked.errors, []);
   });
 }

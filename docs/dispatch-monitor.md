@@ -86,3 +86,16 @@ needs `npm ci --prefix packages/demo/capture` and Playwright's Chromium; without
 skipped, except in `scripts/check.py`, where it must run. To hold the monitor to your own records, run
 `python3 packages/dispatch/tests/monitor_checks.py --records`: it recounts them independently and
 compares the result with what the server returns and the page prints.
+
+## Plans and Needs You
+
+Open **Plans** in the header, or use `?plans=1` on the local monitor URL. Each active plan shows
+progress, prerequisites and the state of each step, independently of the selected chart range.
+Open a linked run for evidence when it is in the monitor's 30-day records.
+
+Only explicit decisions whose prerequisites have passed light up **Needs You**. Reply in the
+original conversation. The coordinator records the answer and starts eligible work using the
+[plan commands](dispatch-contract.md#optional-plans-and-decisions). Ready means eligible, not
+started. A blocked run is for the coordinator to recover. The monitor reads the same local files
+on its usual refresh and never answers or starts work. Decision answers and local verification
+notes stay out of the plan data served to the browser.

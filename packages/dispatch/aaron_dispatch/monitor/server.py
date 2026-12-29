@@ -14,8 +14,7 @@ Most people start it with the `aaron-ui` command. It also runs by itself:
     python3 server.py --ask-model sonnet     # model that answers questions
     python3 server.py --no-ask               # no questions, nothing is sent
 
-Standard library only. From the engine it takes run_clock alone, which imports nothing, so no plugin
-can stop it.
+Standard library only. The clock and plan projections load no plugins.
 """
 import argparse
 import datetime as dt
@@ -39,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE = os.path.dirname(os.path.dirname(HERE))
 if PACKAGE not in sys.path:  # the launcher runs this file by its path
     sys.path.insert(0, PACKAGE)
+from aaron_dispatch import plans  # noqa: E402
 from aaron_dispatch.run_clock import between_seconds, rounds  # noqa: E402
 
 NAMES = {"codex": "Codex", "agy": "Agy", "claude": "Claude", "grok": "Grok", "deepseek": "DeepSeek", "qwen": "Qwen"}
@@ -224,6 +224,7 @@ def load_runs(home, now=None, alive=pid_alive):
         "groups": groups,
         "orchestrators": len({r["orch"] for r in rows if r["orch"]}) or 1,
         "runs": rows,
+        "plans": plans.active(home, redact),
     }
 
 
